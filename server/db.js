@@ -427,8 +427,8 @@ if (settingCount === 0) {
   const insertSetting = db.prepare('INSERT INTO store_settings (key, value) VALUES (?, ?)');
   insertSetting.run('storeName', 'RatuMart');
   insertSetting.run('tagline', "India's Premium Fashion Destination for Kids, Men & Women");
-  insertSetting.run('freeShippingThreshold', '499');
-  insertSetting.run('deliveryCharge', '40');
+  insertSetting.run('freeShippingThreshold', '0');
+  insertSetting.run('deliveryCharge', '0');
   insertSetting.run('supportPhone', '080-4547-RATU');
   insertSetting.run('supportEmail', 'support@ratumart.com');
   insertSetting.run('dealTimerHours', '4');

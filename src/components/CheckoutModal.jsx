@@ -274,7 +274,7 @@ export default function CheckoutModal() {
               {/* Total Summary */}
               <div className="bg-blue-50 p-3 rounded-xl border border-blue-100 flex justify-between items-center text-xs">
                 <div>
-                  <span className="text-slate-600 block">Order confirmation email sent to: <strong>{user?.email || 'user@example.com'}</strong></span>
+                  <span className="text-slate-700 block">Delivery: <strong className="text-emerald-700 font-bold">100% FREE (₹0 Delivery Fee)</strong></span>
                   <span className="text-emerald-700 font-bold">You are saving ₹{checkoutTotalSavings.toLocaleString('en-IN')} on this order!</span>
                 </div>
                 <div className="text-right">

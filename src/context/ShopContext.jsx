@@ -62,8 +62,8 @@ export const ShopProvider = ({ children }) => {
   const [storeSettings, setStoreSettings] = useState({
     storeName: "RatuMart",
     tagline: "India's Premium Fashion Destination for Kids, Men & Women",
-    freeShippingThreshold: 499,
-    deliveryCharge: 40,
+    freeShippingThreshold: 0,
+    deliveryCharge: 0,
     supportPhone: "+91 99550 54109",
     supportEmail: "support@ratumart.com",
     dealTimerHours: 4,
@@ -1205,10 +1205,11 @@ export const ShopProvider = ({ children }) => {
     }
   }
 
-  const freeThreshold = storeSettings?.freeShippingThreshold || 499;
-  const deliveryCharge = (cartPrice >= freeThreshold || cart.length === 0) ? 0 : (storeSettings?.deliveryCharge || 40);
-  const finalTotal = Math.max(0, cartPrice - couponDiscount + deliveryCharge);
-  const totalSavings = mrpDiscount + couponDiscount + (deliveryCharge === 0 && cart.length > 0 ? (storeSettings?.deliveryCharge || 40) : 0);
+  const freeThreshold = 0;
+  // 100% Free Express Delivery on ALL orders (no delivery charges ever)
+  const deliveryCharge = 0;
+  const finalTotal = Math.max(0, cartPrice - couponDiscount);
+  const totalSavings = mrpDiscount + couponDiscount + (cart.length > 0 ? 40 : 0);
 
   // Active items for Checkout: direct Buy Now item or normal Cart
   const checkoutItems = buyNowItem ? [buyNowItem] : cart;
@@ -1229,9 +1230,10 @@ export const ShopProvider = ({ children }) => {
     }
   }
 
-  const checkoutDeliveryCharge = (checkoutPrice >= freeThreshold || checkoutItems.length === 0) ? 0 : (storeSettings?.deliveryCharge || 40);
-  const checkoutFinalTotal = Math.max(0, checkoutPrice - checkoutCouponDiscount + checkoutDeliveryCharge);
-  const checkoutTotalSavings = checkoutMrpDiscount + checkoutCouponDiscount + (checkoutDeliveryCharge === 0 && checkoutItems.length > 0 ? (storeSettings?.deliveryCharge || 40) : 0);
+  // 100% Free Express Delivery for Checkout as well
+  const checkoutDeliveryCharge = 0;
+  const checkoutFinalTotal = Math.max(0, checkoutPrice - checkoutCouponDiscount);
+  const checkoutTotalSavings = checkoutMrpDiscount + checkoutCouponDiscount + (checkoutItems.length > 0 ? 40 : 0);
 
   // Direct Buy Now without adding to cart
   const startBuyNow = (product, size = null, color = null, qty = 1) => {

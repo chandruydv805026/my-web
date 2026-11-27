@@ -34,8 +34,8 @@ export default function AdminSettings() {
   const [settings, setSettings] = useState({
     storeName: storeSettings.storeName || "RatuMart",
     tagline: storeSettings.tagline || "India Ka Fashion Capital",
-    freeShippingThreshold: storeSettings.freeShippingThreshold || 499,
-    deliveryCharge: storeSettings.deliveryCharge || 40,
+    freeShippingThreshold: storeSettings.freeShippingThreshold ?? 0,
+    deliveryCharge: storeSettings.deliveryCharge ?? 0,
     supportPhone: storeSettings.supportPhone || "+91 99550 54109",
     supportEmail: storeSettings.supportEmail || "support@ratumart.com",
     enableCod: storeSettings.enableCod !== undefined ? storeSettings.enableCod : true,
@@ -116,7 +116,7 @@ export default function AdminSettings() {
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg font-bold text-slate-800"
               />
               <span className="text-[10px] text-slate-400 mt-1 block">
-                Orders above this amount get 100% FREE delivery (Flipkart standard is ₹499).
+                Set to 0 for 100% FREE delivery on all orders.
               </span>
             </div>
 
@@ -129,7 +129,7 @@ export default function AdminSettings() {
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg font-bold text-slate-800"
               />
               <span className="text-[10px] text-slate-400 mt-1 block">
-                Delivery charge applied when order value is below threshold.
+                Standard delivery charge (currently ₹0 for 100% FREE delivery).
               </span>
             </div>
           </div>

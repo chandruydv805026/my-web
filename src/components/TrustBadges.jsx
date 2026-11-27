@@ -17,8 +17,8 @@ export default function TrustBadges() {
     },
     {
       icon: Truck,
-      title: "Free Express Shipping",
-      desc: "Fast delivery on all orders above ₹499 with real-time SMS tracking",
+      title: "100% Free Express Delivery",
+      desc: "Zero delivery charges on all orders with real-time tracking across Ratu",
       color: "text-amber-600 bg-amber-50"
     },
     {

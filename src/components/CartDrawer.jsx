@@ -253,11 +253,9 @@ export default function CartDrawer() {
 
                   <div className="flex justify-between text-slate-600">
                     <span>Delivery Charges</span>
-                    {deliveryCharge === 0 ? (
-                      <span className="text-emerald-600 font-bold">FREE</span>
-                    ) : (
-                      <span>₹{deliveryCharge}</span>
-                    )}
+                    <span className="text-emerald-600 font-bold flex items-center gap-1.5">
+                      <span className="line-through text-slate-400 font-normal text-xs">₹40</span> FREE
+                    </span>
                   </div>
                 </div>
 
