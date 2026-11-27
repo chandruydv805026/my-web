@@ -67,6 +67,16 @@ app.use(cors({
 app.use(cookieParser());
 app.use(express.json());
 
+// Ultra-fast 24/7 Keep-Alive & Health Ping Route for cron-job.org
+app.get(['/ping', '/api/ping', '/health', '/api/health'], (req, res) => {
+  res.status(200).json({
+    status: 'ok',
+    service: 'RatuMart / RatuFresh API',
+    uptimeSeconds: Math.floor(process.uptime()),
+    timestamp: new Date().toISOString()
+  });
+});
+
 // Helper function to set bank-grade HTTP-only session cookie
 const setSessionCookie = (res, token) => {
   res.cookie('ratumart_session', token, {
