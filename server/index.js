@@ -22,6 +22,10 @@ import Product from './models/Product.js';
 import Order from './models/Order.js';
 import User from './models/User.js';
 import Coupon from './models/Coupon.js';
+import Ebook from './models/Ebook.js';
+import Subscriber from './models/Subscriber.js';
+import { SEED_EBOOKS } from './data/seedEbooks.js';
+import { streamGeneratedEbookPdf } from './services/ebookPdfService.js';
 import { v2 as cloudinary } from 'cloudinary';
 import { 
   sendOrderNotification, 
@@ -65,7 +69,7 @@ app.use(cors({
   credentials: true
 }));
 app.use(cookieParser());
-app.use(express.json());
+app.use(express.json({ limit: '10mb' }));
 
 // Ultra-fast 24/7 Keep-Alive & Health Ping Route for cron-job.org
 app.get(['/ping', '/api/ping', '/health', '/api/health'], (req, res) => {
@@ -145,15 +149,15 @@ const storage = multer.diskStorage({
     cb(null, uploadsDir);
   },
   filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname) || '.jpg';
+    const ext = path.extname(file.originalname) || '.bin';
     const cleanName = path.basename(file.originalname, ext).replace(/[^a-zA-Z0-9]/g, '_');
-    cb(null, `cloth_${Date.now()}_${cleanName}${ext}`);
+    cb(null, `asset_${Date.now()}_${cleanName}${ext}`);
   }
 });
 
 const upload = multer({
   storage,
-  limits: { fileSize: 10 * 1024 * 1024 }
+  limits: { fileSize: 50 * 1024 * 1024 }
 });
 
 // ================= CONNECT TO MONGODB ================= //
@@ -463,6 +467,13 @@ async function seedInitialData() {
       adminUser.role = 'admin';
       await adminUser.save();
       console.log('✅ Admin User password verified & updated in MongoDB: admin@ratumart.com (password: localmart1234)');
+    }
+
+    // Seed Global Free eBooks Collection if empty (Non-destructive to RatuMart data)
+    const ebookCount = await Ebook.countDocuments();
+    if (ebookCount === 0) {
+      await Ebook.insertMany(SEED_EBOOKS);
+      console.log(`📚 Seeded ${SEED_EBOOKS.length} flagship Free Digital Editions in MongoDB.`);
     }
 
   } catch (err) {
@@ -1863,6 +1874,374 @@ app.post('/api/notifications/broadcast', requireAdmin, async (req, res) => {
       success: true,
       message: 'Marketing push notification sent successfully to all subscribers!',
       result
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ================= RATUFRESH PRESS — GLOBAL EBOOK API ROUTES ================= //
+
+const buildSlug = (title = '') =>
+  String(title)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '') || `edition-${Date.now()}`;
+
+// GET /api/ebooks — Fetch published global free eBooks (or all if ?all=true with admin)
+app.get('/api/ebooks', async (req, res) => {
+  try {
+    const { category, search, sort, all } = req.query;
+
+    if (mongoose.connection.readyState !== 1) {
+      const fallback = SEED_EBOOKS.map((b, i) => ({ ...b, id: `seed-${i + 1}` }));
+      return res.json({ success: true, count: fallback.length, ebooks: fallback });
+    }
+
+    const filter = {};
+    if (all !== 'true') {
+      filter.published = { $ne: false };
+    }
+    if (category && category !== 'All Editions' && category !== 'all') {
+      filter.category = category;
+    }
+    if (search) {
+      filter.$or = [
+        { title: { $regex: search, $options: 'i' } },
+        { subtitle: { $regex: search, $options: 'i' } },
+        { author: { $regex: search, $options: 'i' } },
+        { description: { $regex: search, $options: 'i' } }
+      ];
+    }
+
+    let sortObj = { featured: -1, downloadCount: -1, createdAt: -1 };
+    if (sort === 'newest') sortObj = { createdAt: -1 };
+    else if (sort === 'quickest') sortObj = { pageCount: 1 };
+    else if (sort === 'rating') sortObj = { rating: -1, downloadCount: -1 };
+
+    const ebooks = await Ebook.find(filter).sort(sortObj);
+    res.json({ success: true, count: ebooks.length, ebooks });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// GET /api/ebooks/:id — Single eBook details
+app.get('/api/ebooks/:id', async (req, res) => {
+  try {
+    const param = req.params.id;
+    let ebook = null;
+    if (mongoose.Types.ObjectId.isValid(param)) {
+      ebook = await Ebook.findById(param);
+    }
+    if (!ebook) {
+      ebook = await Ebook.findOne({ slug: param });
+    }
+    if (!ebook) {
+      return res.status(404).json({ success: false, message: 'Edition not found.' });
+    }
+    res.json({ success: true, ebook });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// GET /api/ebooks/:id/download — Increment download counter & deliver genuine PDF
+app.get('/api/ebooks/:id/download', async (req, res) => {
+  try {
+    const param = req.params.id;
+    let ebook = null;
+
+    if (param.startsWith('seed-')) {
+      const idx = Number(param.replace('seed-', '')) - 1;
+      ebook = SEED_EBOOKS[idx];
+    } else if (mongoose.connection.readyState === 1) {
+      if (mongoose.Types.ObjectId.isValid(param)) {
+        ebook = await Ebook.findByIdAndUpdate(
+          param,
+          { $inc: { downloadCount: 1 } },
+          { new: true }
+        );
+      }
+      if (!ebook) {
+        ebook = await Ebook.findOneAndUpdate(
+          { slug: param },
+          { $inc: { downloadCount: 1 } },
+          { new: true }
+        );
+      }
+    }
+
+    if (!ebook) {
+      return res.status(404).json({ success: false, message: 'eBook not found for download.' });
+    }
+
+    const safeFilename = (ebook.title || 'RatuFresh-Edition')
+      .replace(/[^a-zA-Z0-9\s-]/g, '')
+      .trim()
+      .replace(/\s+/g, '-') + '.pdf';
+
+    // If admin attached a custom uploaded local PDF
+    if (ebook.pdfUrl && ebook.pdfUrl.startsWith('/uploads/')) {
+      const localFile = path.join(uploadsDir, path.basename(ebook.pdfUrl));
+      if (fs.existsSync(localFile)) {
+        return res.download(localFile, safeFilename);
+      }
+    }
+
+    // If admin uploaded an external / Cloudinary PDF URL, proxy stream cleanly as attachment
+    if (ebook.pdfUrl && ebook.pdfUrl.startsWith('http')) {
+      try {
+        const pdfRes = await fetch(ebook.pdfUrl);
+        if (pdfRes.ok) {
+          const arrayBuf = await pdfRes.arrayBuffer();
+          res.setHeader('Content-Type', 'application/pdf');
+          res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+          return res.send(Buffer.from(arrayBuf));
+        }
+      } catch (proxyErr) {
+        console.warn('PDF remote fetch fallback to dynamic generator:', proxyErr.message);
+      }
+    }
+
+    // Default / Dynamic Typeset Multi-Page PDF Edition
+    return streamGeneratedEbookPdf(ebook, res);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// POST /api/ebooks/upload-cover — Admin Cover Upload (Cloudinary / Local)
+app.post('/api/ebooks/upload-cover', requireAdmin, upload.single('file'), async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ success: false, message: 'No image file uploaded.' });
+
+    const hasCloud = Boolean(
+      process.env.CLOUDINARY_CLOUD_NAME &&
+      process.env.CLOUDINARY_API_KEY &&
+      process.env.CLOUDINARY_API_SECRET
+    );
+
+    if (hasCloud) {
+      try {
+        cloudinary.config({
+          cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+          api_key: process.env.CLOUDINARY_API_KEY,
+          api_secret: process.env.CLOUDINARY_API_SECRET
+        });
+        const result = await cloudinary.uploader.upload(req.file.path, {
+          folder: 'ratufresh/covers',
+          resource_type: 'image'
+        });
+        try { fs.unlinkSync(req.file.path); } catch {}
+        return res.json({ success: true, url: result.secure_url, storage: 'cloudinary' });
+      } catch (err) {
+        console.warn('Cloudinary cover upload fallback to local:', err.message);
+      }
+    }
+
+    return res.json({ success: true, url: `/uploads/${req.file.filename}`, storage: 'local' });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// POST /api/ebooks/upload-pdf — Admin Real PDF Upload (Cloudinary RAW / Local)
+app.post('/api/ebooks/upload-pdf', requireAdmin, upload.single('file'), async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ success: false, message: 'No PDF file selected.' });
+
+    const hasCloud = Boolean(
+      process.env.CLOUDINARY_CLOUD_NAME &&
+      process.env.CLOUDINARY_API_KEY &&
+      process.env.CLOUDINARY_API_SECRET
+    );
+
+    const fileSizeMb = `${Math.max(0.1, (req.file.size / (1024 * 1024))).toFixed(1)} MB`;
+
+    if (hasCloud) {
+      try {
+        cloudinary.config({
+          cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+          api_key: process.env.CLOUDINARY_API_KEY,
+          api_secret: process.env.CLOUDINARY_API_SECRET
+        });
+        const result = await cloudinary.uploader.upload(req.file.path, {
+          folder: 'ratufresh/pdfs',
+          resource_type: 'raw',
+          use_filename: true,
+          unique_filename: true
+        });
+        try { fs.unlinkSync(req.file.path); } catch {}
+        return res.json({
+          success: true,
+          url: result.secure_url,
+          fileSize: fileSizeMb,
+          storage: 'cloudinary'
+        });
+      } catch (err) {
+        console.warn('Cloudinary PDF upload fallback to local:', err.message);
+      }
+    }
+
+    return res.json({
+      success: true,
+      url: `/uploads/${req.file.filename}`,
+      fileSize: fileSizeMb,
+      storage: 'local'
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// POST /api/ebooks — Create New eBook (Admin Protected)
+app.post('/api/ebooks', requireAdmin, async (req, res) => {
+  try {
+    const b = req.body;
+    if (!b.title || !b.title.trim()) {
+      return res.status(400).json({ success: false, message: 'Book title is required.' });
+    }
+
+    if (b.featured) {
+      await Ebook.updateMany({}, { $set: { featured: false } });
+    }
+
+    const ebook = await Ebook.create({
+      title: b.title.trim(),
+      slug: `${buildSlug(b.title)}-${Math.floor(100 + Math.random() * 900)}`,
+      subtitle: b.subtitle || '',
+      author: b.author || 'RatuFresh Editorial',
+      category: b.category || 'Business & Strategy',
+      coverImage: b.coverImage || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=900&auto=format&fit=crop&q=85',
+      accentColor: b.accentColor || '#0F172A',
+      pdfUrl: b.pdfUrl || '',
+      description: b.description || '',
+      keyTakeaways: Array.isArray(b.keyTakeaways)
+        ? b.keyTakeaways.filter(Boolean)
+        : String(b.keyTakeaways || '').split('\n').map(s => s.trim()).filter(Boolean),
+      tableOfContents: Array.isArray(b.tableOfContents) ? b.tableOfContents : [],
+      chapters: Array.isArray(b.chapters) && b.chapters.length > 0
+        ? b.chapters
+        : (b.sampleContent ? [{ title: 'Chapter 1: Preview Edition', content: b.sampleContent }] : []),
+      pageCount: Number(b.pageCount) || 84,
+      readingTime: b.readingTime || `${Math.max(15, Math.round((Number(b.pageCount) || 84) * 0.35))} min read`,
+      fileSize: b.fileSize || '2.4 MB',
+      language: b.language || 'English',
+      edition: b.edition || '2026 Free Edition',
+      isFree: true,
+      compareAtValue: b.compareAtValue || '$24',
+      rating: Number(b.rating) || 4.9,
+      reviewCount: Number(b.reviewCount) || 12,
+      downloadCount: Number(b.downloadCount) || 0,
+      featured: Boolean(b.featured),
+      published: b.published !== false
+    });
+
+    res.status(201).json({ success: true, ebook });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// PUT / PATCH /api/ebooks/:id — Update eBook (Admin Protected)
+const handleEbookUpdate = async (req, res) => {
+  try {
+    const b = { ...req.body };
+    if (b.featured === true) {
+      await Ebook.updateMany({ _id: { $ne: req.params.id } }, { $set: { featured: false } });
+    }
+    if (typeof b.keyTakeaways === 'string') {
+      b.keyTakeaways = b.keyTakeaways.split('\n').map(s => s.trim()).filter(Boolean);
+    }
+    const ebook = await Ebook.findByIdAndUpdate(req.params.id, b, { new: true });
+    if (!ebook) return res.status(404).json({ success: false, message: 'eBook not found.' });
+    res.json({ success: true, ebook });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+};
+app.put('/api/ebooks/:id', requireAdmin, handleEbookUpdate);
+app.patch('/api/ebooks/:id', requireAdmin, handleEbookUpdate);
+
+// DELETE /api/ebooks/:id — Delete eBook (Admin Protected)
+app.delete('/api/ebooks/:id', requireAdmin, async (req, res) => {
+  try {
+    await Ebook.findByIdAndDelete(req.params.id);
+    res.json({ success: true, message: 'eBook deleted permanently.' });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// POST /api/subscribers — Save global reader email (Newsletter or Download capture)
+app.post('/api/subscribers', rateLimiter(20, 60000), async (req, res) => {
+  try {
+    const { email, name = '', bookTitle = '', source = 'newsletter' } = req.body;
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      return res.status(400).json({ success: false, message: 'Please enter a valid email address.' });
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+    const updateOps = {
+      $setOnInsert: { email: cleanEmail, source },
+      ...(name.trim() ? { $set: { name: name.trim() } } : {})
+    };
+    if (bookTitle.trim()) {
+      updateOps.$addToSet = { downloadedBooks: bookTitle.trim() };
+    }
+
+    const subscriber = await Subscriber.findOneAndUpdate(
+      { email: cleanEmail },
+      updateOps,
+      { upsert: true, new: true }
+    );
+
+    res.json({
+      success: true,
+      message: 'Welcome to RatuFresh Press! You will receive new free editions first.',
+      subscriber
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// GET /api/subscribers — View Subscribers (Admin Protected)
+app.get('/api/subscribers', requireAdmin, async (req, res) => {
+  try {
+    const subscribers = await Subscriber.find().sort({ createdAt: -1 });
+    res.json({ success: true, count: subscribers.length, subscribers });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// DELETE /api/subscribers/:id — Remove Subscriber (Admin Protected)
+app.delete('/api/subscribers/:id', requireAdmin, async (req, res) => {
+  try {
+    await Subscriber.findByIdAndDelete(req.params.id);
+    res.json({ success: true, message: 'Subscriber removed.' });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// GET /api/ebooks-stats — Live Global eBook Library Metrics (Admin Protected)
+app.get('/api/ebooks-stats', requireAdmin, async (req, res) => {
+  try {
+    const ebooks = await Ebook.find();
+    const totalEbooks = ebooks.length;
+    const totalDownloads = ebooks.reduce((acc, b) => acc + (b.downloadCount || 0), 0);
+    const totalSubscribers = await Subscriber.countDocuments();
+    const publishedCount = ebooks.filter(b => b.published !== false).length;
+
+    res.json({
+      success: true,
+      totalEbooks,
+      publishedCount,
+      totalDownloads,
+      totalSubscribers
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });

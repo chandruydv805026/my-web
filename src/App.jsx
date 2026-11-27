@@ -1,83 +1,59 @@
 import React from 'react';
-import { ShopProvider, useShop } from './context/ShopContext';
-import Header from './components/Header';
-import CategoryBar from './components/CategoryBar';
-import ProductGrid from './components/ProductGrid';
-import TrustBadges from './components/TrustBadges';
-import Footer from './components/Footer';
-import MobileBottomNav from './components/MobileBottomNav';
+import { EbookProvider, useEbooks } from './context/EbookContext';
+import Navbar from './ebook/Navbar';
+import HeroEditorial from './ebook/HeroEditorial';
+import LibraryShelf from './ebook/LibraryShelf';
+import GlobalPraiseSection from './ebook/GlobalPraiseSection';
+import WhyFreeSection from './ebook/WhyFreeSection';
+import NewsletterBanner from './ebook/NewsletterBanner';
+import Footer from './ebook/Footer';
+import BookDetailModal from './ebook/BookDetailModal';
+import InteractiveReaderModal from './ebook/InteractiveReaderModal';
+import DownloadPromptModal from './ebook/DownloadPromptModal';
+import SavedShelfDrawer from './ebook/SavedShelfDrawer';
+import EbookToast from './ebook/EbookToast';
+import AdminEbookStudio from './ebook/AdminEbookStudio';
 
-// Admin Panel
-import AdminPanel from './components/admin/AdminPanel';
-
-// Modals & Drawers
-import ProductModal from './components/ProductModal';
-import CartDrawer from './components/CartDrawer';
-import WishlistDrawer from './components/WishlistDrawer';
-import CheckoutModal from './components/CheckoutModal';
-import OrdersModal from './components/OrdersModal';
-import AuthModal from './components/AuthModal';
-import SizeGuideModal from './components/SizeGuideModal';
-import PincodeModal from './components/PincodeModal';
-import UserAddressModal from './components/UserAddressModal';
-import Toast from './components/Toast';
-
-function StoreApp() {
-  const { isAdminMode, setIsAdminMode } = useShop();
+function RatuFreshPressApp() {
+  const { isAdminMode } = useEbooks();
 
   if (isAdminMode) {
     return (
       <>
-        <AdminPanel />
-        <Toast />
+        <AdminEbookStudio />
+        <EbookToast />
       </>
     );
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 font-sans text-slate-900 relative pb-16 md:pb-0">
-      
-      {/* Main Flipkart-Style Mobile-First Header */}
-      <Header />
+    <div className="min-h-screen flex flex-col bg-[#FAF9F6] text-[#0F172A] antialiased">
+      <Navbar />
 
-      {/* Horizontal Circle Categories Bar */}
-      <CategoryBar />
-
-      {/* Main Content Area */}
-      <main className="flex-1 space-y-1 sm:space-y-2">
-        {/* Product Catalog Grid with Mobile Sort & Clean Full Grid */}
-        <ProductGrid />
-
-        {/* Flipkart Trust Badges */}
-        <TrustBadges />
+      <main className="flex-1">
+        <HeroEditorial />
+        <LibraryShelf />
+        <WhyFreeSection />
+        <GlobalPraiseSection />
+        <NewsletterBanner />
       </main>
 
-      {/* Rich Footer */}
       <Footer />
 
-      {/* Flipkart-Style Mobile App Bottom Navigation Bar */}
-      <MobileBottomNav />
-
-      {/* Modals & Overlays */}
-      <ProductModal />
-      <CartDrawer />
-      <WishlistDrawer />
-      <CheckoutModal />
-      <OrdersModal />
-      <AuthModal />
-      <SizeGuideModal />
-      <PincodeModal />
-      <UserAddressModal />
-      <Toast />
-
+      {/* Interactive Modals & Drawers */}
+      <BookDetailModal />
+      <InteractiveReaderModal />
+      <DownloadPromptModal />
+      <SavedShelfDrawer />
+      <EbookToast />
     </div>
   );
 }
 
 export default function App() {
   return (
-    <ShopProvider>
-      <StoreApp />
-    </ShopProvider>
+    <EbookProvider>
+      <RatuFreshPressApp />
+    </EbookProvider>
   );
 }

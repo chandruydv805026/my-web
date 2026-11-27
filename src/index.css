@@ -6,33 +6,109 @@
     touch-action: manipulation;
   }
   body {
-    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     overflow-x: hidden;
-    background-color: #f8fafc;
+    background-color: #FAF9F6;
+    color: #0F172A;
   }
 }
 
-/* Mobile Smooth Momentum Scrolling without stutter */
+.font-serif-editorial {
+  font-family: 'Newsreader', Georgia, Cambria, 'Times New Roman', serif;
+}
+
+.font-mono-meta {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+/* Velvet Obsidian Studio Hero Backdrop */
+.hero-velvet {
+  background-color: #070B14;
+  background-image:
+    radial-gradient(ellipse 65% 55% at 78% 28%, rgba(217, 119, 6, 0.22), transparent 68%),
+    radial-gradient(ellipse 55% 50% at 15% 80%, rgba(16, 185, 129, 0.14), transparent 65%),
+    radial-gradient(ellipse 50% 45% at 50% 0%, rgba(56, 189, 248, 0.1), transparent 65%),
+    linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 48px 48px, 48px 48px;
+}
+
+/* Tactile 3D Hardcover Book Rendering */
+.book-stage {
+  perspective: 1600px;
+}
+
+.book-3d {
+  position: relative;
+  transform-style: preserve-3d;
+  transform: rotateY(-13deg) rotateX(3deg);
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow:
+    -1px 0 0 rgba(255, 255, 255, 0.22),
+    18px 28px 50px -12px rgba(2, 6, 23, 0.55),
+    6px 10px 20px -4px rgba(2, 6, 23, 0.35);
+}
+
+.book-stage:hover .book-3d {
+  transform: rotateY(-2deg) rotateX(0deg) translateY(-10px) scale(1.035);
+  box-shadow:
+    -1px 0 0 rgba(255, 255, 255, 0.3),
+    12px 38px 64px -12px rgba(2, 6, 23, 0.65),
+    4px 12px 24px -4px rgba(2, 6, 23, 0.4);
+}
+
+.book-spine-highlight {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.32) 0%,
+    rgba(255, 255, 255, 0.08) 3.5%,
+    rgba(0, 0, 0, 0.38) 7%,
+    rgba(255, 255, 255, 0.2) 9.5%,
+    transparent 16%
+  );
+}
+
+/* Subtle diagonal hardcover foil sheen */
+.book-foil-glare {
+  background: linear-gradient(
+    125deg,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 255, 255, 0.06) 28%,
+    transparent 48%,
+    rgba(0, 0, 0, 0.18) 100%
+  );
+}
+
+/* Layered realistic paper thickness on right edge */
+.book-page-edges {
+  background: repeating-linear-gradient(
+    90deg,
+    #faf8f5 0px,
+    #faf8f5 1.5px,
+    #d6cfc2 1.5px,
+    #d6cfc2 3px
+  );
+}
+
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+.animate-float-slow {
+  animation: floatSlow 6s ease-in-out infinite;
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior-x: contain;
-}
-
-/* GPU Performance Optimization for Smooth 60fps Mobile Scrolling */
-.mobile-gpu {
-  transform: translateZ(0);
-  backface-visibility: hidden;
-  will-change: transform;
-}
-
-/* Image rendering optimizations */
-img {
-  content-visibility: auto;
 }
