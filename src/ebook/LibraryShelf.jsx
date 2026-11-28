@@ -19,10 +19,10 @@ export default function LibraryShelf() {
     ebooks,
     filteredEbooks,
     selectedCategory,
-    setSelectedCategory,
+    selectCategory,
     searchTerm,
     setSearchTerm,
-    setSelectedBook,
+    openBookDetails,
     openDownloadGate
   } = useEbooks();
 
@@ -77,7 +77,7 @@ export default function LibraryShelf() {
           return (
             <button
               key={cat}
-              onClick={() => setSelectedCategory(cat)}
+              onClick={() => selectCategory(cat)}
               className={`pl-1.5 pr-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition flex items-center gap-2 cursor-pointer ${
                 active
                   ? 'bg-[#0F172A] text-white shadow-sm'
@@ -110,7 +110,7 @@ export default function LibraryShelf() {
           </h3>
           <button
             onClick={() => {
-              setSelectedCategory('All Editions');
+              selectCategory('All Editions');
               setSearchTerm('');
             }}
             className="px-5 py-2 rounded-full bg-[#0F172A] text-white text-xs font-semibold cursor-pointer"
@@ -128,7 +128,7 @@ export default function LibraryShelf() {
             >
               {/* Clean Cream Pedestal with Tactile 3D Book Cover */}
               <div
-                onClick={() => setSelectedBook(book)}
+                onClick={() => openBookDetails(book)}
                 className="relative bg-[#F5F2EB] px-6 pt-8 pb-7 flex items-center justify-center border-b border-stone-100 cursor-pointer"
               >
                 <span className="absolute top-3.5 left-3.5 px-2.5 py-1 rounded-full bg-white border border-stone-200 font-mono-meta text-[10px] font-semibold text-emerald-800 uppercase tracking-wider">
@@ -145,7 +145,7 @@ export default function LibraryShelf() {
                   </span>
 
                   <h3
-                    onClick={() => setSelectedBook(book)}
+                    onClick={() => openBookDetails(book)}
                     className="font-serif-editorial text-xl sm:text-2xl font-semibold text-[#0F172A] leading-snug group-hover:text-amber-900 transition cursor-pointer"
                   >
                     {book.title}

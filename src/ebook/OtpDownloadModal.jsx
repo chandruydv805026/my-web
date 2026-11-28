@@ -14,7 +14,14 @@ import { useEbooks } from '../context/EbookContext';
 import Book3DCover from './Book3DCover';
 
 export default function OtpDownloadModal() {
-  const { otpModalBook, setOtpModalBook, attribution, setEbooks, showToast } = useEbooks();
+  const {
+    otpModalBook,
+    closeDownloadGate,
+    registerOtpBackHandler,
+    attribution,
+    setEbooks,
+    showToast
+  } = useEbooks();
 
   const [step, setStep] = useState('email'); // 'email' | 'otp' | 'unlocked'
   const [email, setEmail] = useState('');
@@ -36,6 +43,18 @@ export default function OtpDownloadModal() {
       setCooldown(0);
     }
   }, [otpModalBook]);
+
+  // Allow hardware/browser Back button inside OTP verification step to step back to Email input
+  useEffect(() => {
+    return registerOtpBackHandler(() => {
+      if (step === 'otp') {
+        setStep('email');
+        setErrorMsg('');
+        return true;
+      }
+      return false;
+    });
+  }, [step, registerOtpBackHandler]);
 
   // 60-second resend countdown timer
   useEffect(() => {
@@ -152,14 +171,14 @@ export default function OtpDownloadModal() {
   return (
     <div
       className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150"
-      onClick={() => setOtpModalBook(null)}
+      onClick={closeDownloadGate}
     >
       <div
         className="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-stone-200 relative"
         onClick={(e) => e.stopPropagation()}
       >
         <button
-          onClick={() => setOtpModalBook(null)}
+          onClick={closeDownloadGate}
           className="absolute top-4 right-4 z-10 p-2 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-600 cursor-pointer"
           aria-label="Close"
         >

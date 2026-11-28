@@ -7,13 +7,13 @@ import { useEbooks } from '../context/EbookContext';
  * /about, /contact, /privacy-policy, /terms
  */
 export default function LegalPages() {
-  const { currentRoute, navigateTo, siteConfig } = useEbooks();
+  const { currentRoute, navigateBackHome, siteConfig } = useEbooks();
   const contactEmail = siteConfig?.contactEmail || 'hello@ratufresh.me';
 
   const Container = ({ badge, title, children }) => (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-12 sm:py-16">
       <button
-        onClick={() => navigateTo('/')}
+        onClick={navigateBackHome}
         className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-500 hover:text-[#0F172A] mb-8 cursor-pointer"
       >
         <ArrowLeft className="w-3.5 h-3.5" />

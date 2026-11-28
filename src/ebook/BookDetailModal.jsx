@@ -4,21 +4,21 @@ import { useEbooks } from '../context/EbookContext';
 import Book3DCover from './Book3DCover';
 
 export default function BookDetailModal() {
-  const { selectedBook, setSelectedBook, openDownloadGate } = useEbooks();
+  const { selectedBook, closeBookDetails, openDownloadGate } = useEbooks();
 
   if (!selectedBook) return null;
 
   return (
     <div
       className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs overflow-y-auto flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-150"
-      onClick={() => setSelectedBook(null)}
+      onClick={closeBookDetails}
     >
       <div
         className="relative bg-white rounded-3xl shadow-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto no-scrollbar border border-stone-200"
         onClick={(e) => e.stopPropagation()}
       >
         <button
-          onClick={() => setSelectedBook(null)}
+          onClick={closeBookDetails}
           className="sticky top-4 float-right mr-4 mt-4 z-30 p-2 rounded-full bg-stone-100 hover:bg-stone-200 text-slate-700 cursor-pointer"
           aria-label="Close"
         >

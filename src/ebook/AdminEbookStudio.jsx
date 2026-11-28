@@ -50,6 +50,10 @@ export default function AdminEbookStudio() {
     loginAdmin,
     logoutAdmin,
     navigateTo,
+    navigateBackHome,
+    registerAdminBackHandler,
+    pushHistoryLayer,
+    closeHistoryLayer,
     ebooks,
     fetchEbooks,
     downloadLogs,
@@ -93,6 +97,21 @@ export default function AdminEbookStudio() {
     }
   }, [siteConfig]);
 
+  // Support browser/device Back inside Admin: close Book modal first, then sub-tab -> My eBooks
+  useEffect(() => {
+    return registerAdminBackHandler(() => {
+      if (isModalOpen) {
+        setIsModalOpen(false);
+        return true;
+      }
+      if (activeTab !== 'books') {
+        setActiveTab('books');
+        return true;
+      }
+      return false;
+    });
+  }, [isModalOpen, activeTab, registerAdminBackHandler]);
+
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
     setAuthError('');
@@ -111,7 +130,7 @@ export default function AdminEbookStudio() {
       <div className="min-h-screen bg-[#FAF8F5] flex flex-col justify-center items-center p-4">
         <div className="w-full max-w-sm bg-white rounded-2xl shadow-lg border border-stone-200 p-7 space-y-6">
           <button
-            onClick={() => navigateTo('/')}
+            onClick={navigateBackHome}
             className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-500 hover:text-slate-900 cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" /> Back to Website
@@ -167,6 +186,8 @@ export default function AdminEbookStudio() {
   const openCreateModal = () => {
     setEditingId(null);
     setForm(EMPTY_FORM);
+    const alreadyOpen = typeof window !== 'undefined' && window.history.state?.rfLayer === 'admin-modal';
+    pushHistoryLayer('admin-modal', { replace: alreadyOpen });
     setIsModalOpen(true);
   };
 
@@ -185,7 +206,29 @@ export default function AdminEbookStudio() {
       featured: Boolean(book.featured),
       hideOverlayText: Boolean(book.hideOverlayText)
     });
+    const alreadyOpen = typeof window !== 'undefined' && window.history.state?.rfLayer === 'admin-modal';
+    pushHistoryLayer('admin-modal', { replace: alreadyOpen });
     setIsModalOpen(true);
+  };
+
+  const closeBookModal = () => {
+    closeHistoryLayer('admin-modal', () => setIsModalOpen(false));
+  };
+
+  const switchAdminTab = (tabId) => {
+    if (tabId === 'books') {
+      if (typeof window !== 'undefined' && window.history.state?.rfLayer === 'admin-tab') {
+        closeHistoryLayer('admin-tab', () => setActiveTab('books'));
+      } else {
+        setActiveTab('books');
+      }
+      return;
+    }
+
+    const alreadySubTab = typeof window !== 'undefined' && window.history.state?.rfLayer === 'admin-tab';
+    pushHistoryLayer('admin-tab', { replace: alreadySubTab });
+    setActiveTab(tabId);
+    fetchAdminAnalytics();
   };
 
   const handleCoverUpload = async (e) => {
@@ -280,7 +323,7 @@ export default function AdminEbookStudio() {
       const data = await res.json();
       if (data.success) {
         await fetchEbooks(true);
-        setIsModalOpen(false);
+        closeBookModal();
         showToast(editingId ? 'eBook updated!' : 'New eBook published!');
       } else {
         showToast(data.message || 'Save failed', 'info');
@@ -413,10 +456,7 @@ export default function AdminEbookStudio() {
               return (
                 <button
                   key={tab.id}
-                  onClick={() => {
-                    setActiveTab(tab.id);
-                    if (tab.id !== 'books') fetchAdminAnalytics();
-                  }}
+                  onClick={() => switchAdminTab(tab.id)}
                   className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
                     activeTab === tab.id
                       ? 'bg-slate-900 text-white'
@@ -724,14 +764,21 @@ export default function AdminEbookStudio() {
 
       {/* CLEAN & NORMAL ADD / EDIT EBOOK MODAL */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs overflow-y-auto flex items-center justify-center p-3 sm:p-6">
-          <div className="bg-white rounded-2xl max-w-xl w-full max-h-[92vh] overflow-y-auto border border-slate-200 shadow-2xl">
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs overflow-y-auto flex items-center justify-center p-3 sm:p-6"
+          onClick={closeBookModal}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-xl w-full max-h-[92vh] overflow-y-auto border border-slate-200 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="sticky top-0 z-10 bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
               <h2 className="text-lg font-bold text-slate-900">
                 {editingId ? 'Edit eBook' : 'Add New Free eBook'}
               </h2>
               <button
-                onClick={() => setIsModalOpen(false)}
+                type="button"
+                onClick={closeBookModal}
                 className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -871,7 +918,7 @@ export default function AdminEbookStudio() {
               <div className="pt-3 flex items-center justify-end gap-2.5 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => setIsModalOpen(false)}
+                  onClick={closeBookModal}
                   className="px-4 py-2 rounded-lg border border-slate-300 font-semibold text-slate-600 cursor-pointer"
                 >
                   Cancel

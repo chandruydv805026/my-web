@@ -4,7 +4,7 @@ import { useEbooks } from '../context/EbookContext';
 import Book3DCover from './Book3DCover';
 
 export default function HeroEditorial() {
-  const { featuredBook, setSelectedBook, openDownloadGate, ebooks } = useEbooks();
+  const { featuredBook, openBookDetails, openDownloadGate, ebooks } = useEbooks();
 
   const scrollToShelf = () => {
     document.getElementById('library-shelf')?.scrollIntoView({ behavior: 'smooth' });
@@ -82,7 +82,7 @@ export default function HeroEditorial() {
               <Book3DCover
                 book={featuredBook}
                 size="modal"
-                onClick={() => setSelectedBook(featuredBook)}
+                onClick={() => openBookDetails(featuredBook)}
               />
 
               <div className="mt-6 space-y-1.5">
