@@ -37,6 +37,13 @@ import {
   verifyEbookOtp,
   getCanonicalEmail
 } from './services/emailSecurityService.js';
+import {
+  getClientIp,
+  securityHeadersMiddleware,
+  globalApiDosShield,
+  createRouteRateLimiter,
+  pdfConcurrencyGuard
+} from './services/dosProtectionService.js';
 import { v2 as cloudinary } from 'cloudinary';
 import { 
   sendOrderNotification, 
@@ -49,6 +56,8 @@ import {
 } from './services/notificationService.js';
 
 const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1); // Resolve real client IP behind Cloudflare & Render
 const PORT = process.env.PORT || 5000;
 const JWT_SECRET = process.env.JWT_SECRET || 'ratumart_super_secret_jwt_key_2026';
 const MONGODB_URI = process.env.MONGODB_URI;
@@ -75,13 +84,15 @@ if (isCloudinaryConfigured) {
   console.log('📁 Cloudinary credentials not detected yet. Using fast local storage (/uploads/) with auto-switch.');
 }
 
-// Middleware
+// Hardened Security & Layer-7 DoS Protection Middleware
+app.use(securityHeadersMiddleware);
 app.use(cors({
   origin: true,
   credentials: true
 }));
 app.use(cookieParser());
-app.use(express.json({ limit: '10mb' }));
+app.use(globalApiDosShield);
+app.use(express.json({ limit: '150kb' })); // Prevent giant JSON memory-exhaustion bombs
 
 // Ultra-fast 24/7 Keep-Alive & Health Ping Route for cron-job.org
 app.get(['/ping', '/api/ping', '/health', '/api/health'], (req, res) => {
@@ -1924,6 +1935,12 @@ const sanitizePublicEbook = (doc, isAdminCaller = false) => {
 
 // Short-lived in-memory signed token registry for protected PDF downloads
 const issuedDownloadTokens = new Map();
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of issuedDownloadTokens) {
+    if (now > v.expiresAt) issuedDownloadTokens.delete(k);
+  }
+}, 5 * 60 * 1000).unref();
 
 // Helper to resolve eBook by ObjectId, slug, or seed fallback
 async function resolveEbookByIdOrSlug(param) {
@@ -2004,11 +2021,14 @@ app.get('/api/ebooks', async (req, res) => {
   }
 });
 
-// 2. POST /api/ebooks/request-otp — Validate real email, block temp-mail/+alias, enforce rate limits & send 6-digit OTP
+// 2. POST /api/ebooks/request-otp — Validate real email, block temp-mail/+alias, honeypot, rate limits & send 4-digit OTP
 app.post('/api/ebooks/request-otp', async (req, res) => {
   try {
-    const { email, ebookId } = req.body;
-    const ip = req.ip || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown';
+    const { email, ebookId, website_hp } = req.body || {};
+    if (website_hp && String(website_hp).trim().length > 0) {
+      return res.status(400).json({ success: false, message: 'Automated spam submission rejected.' });
+    }
+    const ip = getClientIp(req);
 
     if (!ebookId) {
       return res.status(400).json({ success: false, message: 'Book selection is required.' });
@@ -2073,7 +2093,7 @@ app.post('/api/ebooks/request-otp', async (req, res) => {
 
     res.json({
       success: true,
-      message: `A 6-digit verification code has been sent to ${emailCheck.email}. It expires in 10 minutes.`,
+      message: `A 4-digit verification code has been sent to ${emailCheck.email}. It expires in 10 minutes.`,
       cooldownSeconds: 60
     });
   } catch (err) {
@@ -2081,11 +2101,19 @@ app.post('/api/ebooks/request-otp', async (req, res) => {
   }
 });
 
-// 3. POST /api/ebooks/verify-otp — Verify OTP, log conversion with traffic source & issue protected download token
-app.post('/api/ebooks/verify-otp', async (req, res) => {
+// Strict anti-brute-force limit on 4-digit OTP verification (max 6 tries / 5 mins per IP)
+const otpVerifyIpLimiter = createRouteRateLimiter({
+  max: 6,
+  windowMs: 5 * 60 * 1000,
+  bucket: 'ebook_otp_verify',
+  message: 'Too many OTP verification attempts from your network. Please wait 5 minutes and try again.'
+});
+
+// 3. POST /api/ebooks/verify-otp — Verify 4-digit OTP, log conversion with traffic source & issue protected download token
+app.post('/api/ebooks/verify-otp', otpVerifyIpLimiter, async (req, res) => {
   try {
-    const { email, code, ebookId, trafficSource = 'Direct', utmCampaign = '' } = req.body;
-    const ip = req.ip || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown';
+    const { email, code, ebookId, trafficSource = 'Direct', utmCampaign = '' } = req.body || {};
+    const ip = getClientIp(req);
 
     const emailCheck = await validateRealEmail(email);
     if (!emailCheck.valid) {
@@ -2184,8 +2212,8 @@ app.post('/api/ebooks/verify-otp', async (req, res) => {
   }
 });
 
-// 4. GET /api/ebooks/protected-download — Token-gated PDF delivery (never expose direct PDF links!)
-app.get('/api/ebooks/protected-download', async (req, res) => {
+// 4. GET /api/ebooks/protected-download — Token-gated PDF delivery with concurrency DoS shield
+app.get('/api/ebooks/protected-download', pdfConcurrencyGuard(15), async (req, res) => {
   try {
     const token = req.query.token;
     if (!token) {
@@ -2488,8 +2516,14 @@ app.put('/api/site-config', requireAdmin, async (req, res) => {
   }
 });
 
-// 13. Traffic & UTM Tracking Endpoints (Pinterest, Reels, YouTube, X, Threads)
-app.post('/api/track/visit', async (req, res) => {
+// 13. Traffic & UTM Tracking Endpoints (Pinterest, Reels, YouTube, X, Threads) with anti-spam rate cap
+const visitTrackLimiter = createRouteRateLimiter({
+  max: 20,
+  windowMs: 60 * 1000,
+  bucket: 'visit_track'
+});
+
+app.post('/api/track/visit', visitTrackLimiter, async (req, res) => {
   try {
     if (mongoose.connection.readyState !== 1) return res.json({ success: true });
     const { source = 'Direct', utmMedium = '', utmCampaign = '', referrer = '', landingPath = '/' } = req.body;
@@ -2652,7 +2686,10 @@ if (fs.existsSync(distPath)) {
   console.log('📦 Serving production frontend build from /dist');
 }
 
-// Start Express Server
-app.listen(PORT, () => {
-  console.log(`🚀 RatuMart MongoDB Backend Server running on http://localhost:${PORT}`);
+// Start Express Server with Slowloris & Hanging-Socket DoS Timeouts
+const server = app.listen(PORT, () => {
+  console.log(`🚀 RatuFresh MongoDB Backend Server running on http://localhost:${PORT}`);
 });
+server.headersTimeout = 15000;   // 15s max to send HTTP headers (stops Slowloris DoS)
+server.requestTimeout = 30000;   // 30s max full request execution
+server.keepAliveTimeout = 61000; // Render / Cloudflare keep-alive alignment

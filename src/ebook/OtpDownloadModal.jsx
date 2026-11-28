@@ -19,6 +19,7 @@ export default function OtpDownloadModal() {
   const [step, setStep] = useState('email'); // 'email' | 'otp' | 'unlocked'
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('');
+  const [honeypot, setHoneypot] = useState('');
   const [cooldown, setCooldown] = useState(0);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -73,7 +74,8 @@ export default function OtpDownloadModal() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: email.trim(),
-          ebookId: bookId
+          ebookId: bookId,
+          website_hp: honeypot
         })
       });
       const data = await res.json();
@@ -88,7 +90,7 @@ export default function OtpDownloadModal() {
 
       setCooldown(data.cooldownSeconds || 60);
       setStep('otp');
-      showToast('6-digit OTP sent! Please check your email inbox.');
+      showToast('4-digit OTP sent! Please check your email inbox.');
     } catch {
       setErrorMsg('Network error sending OTP. Please try again.');
     } finally {
@@ -99,8 +101,8 @@ export default function OtpDownloadModal() {
   const handleVerifyOtp = async (e) => {
     e.preventDefault();
     setErrorMsg('');
-    if (!otp.trim() || otp.trim().length < 6) {
-      setErrorMsg('Please enter the 6-digit code sent to your email.');
+    if (!otp.trim() || otp.trim().length < 4) {
+      setErrorMsg('Please enter the 4-digit code sent to your email.');
       return;
     }
 
@@ -197,8 +199,19 @@ export default function OtpDownloadModal() {
                   Enter your email to get your free eBook
                 </h3>
                 <p className="text-xs text-stone-600 leading-relaxed">
-                  We’ll email you a quick 6-digit verification code so you can unlock and download the PDF instantly—no password or signup needed.
+                  We’ll email you a quick 4-digit verification code so you can unlock and download the PDF instantly—no password or signup needed.
                 </p>
+              </div>
+
+              {/* Hidden Anti-Bot Honeypot Trap */}
+              <div className="sr-only" aria-hidden="true">
+                <input
+                  type="text"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={honeypot}
+                  onChange={(e) => setHoneypot(e.target.value)}
+                />
               </div>
 
               <div>
@@ -233,7 +246,7 @@ export default function OtpDownloadModal() {
             </form>
           )}
 
-          {/* STEP 2: 6-DIGIT OTP VERIFICATION */}
+          {/* STEP 2: 4-DIGIT OTP VERIFICATION */}
           {step === 'otp' && (
             <form onSubmit={handleVerifyOtp} className="space-y-4">
               <div className="space-y-1.5">
@@ -241,7 +254,7 @@ export default function OtpDownloadModal() {
                   <KeyRound className="w-3 h-3" /> Step 2 of 2
                 </span>
                 <h3 className="font-serif-editorial text-2xl font-semibold text-[#0F172A]">
-                  Enter 6-Digit OTP
+                  Enter 4-Digit OTP
                 </h3>
                 <p className="text-xs text-stone-600 leading-relaxed">
                   We sent a code to <strong className="text-slate-900">{email}</strong>.{' '}
@@ -262,13 +275,13 @@ export default function OtpDownloadModal() {
                 <input
                   type="text"
                   inputMode="numeric"
-                  maxLength={6}
+                  maxLength={4}
                   required
                   autoFocus
                   value={otp}
                   onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
-                  placeholder="• • • • • •"
-                  className="w-full py-3.5 px-4 rounded-xl border-2 border-stone-300 focus:border-[#0F172A] text-center font-mono-meta text-2xl font-bold tracking-[0.45em] text-[#0F172A] focus:outline-none"
+                  placeholder="• • • •"
+                  className="w-full py-3.5 px-4 rounded-xl border-2 border-stone-300 focus:border-[#0F172A] text-center font-mono-meta text-2xl font-bold tracking-[0.65em] text-[#0F172A] focus:outline-none"
                 />
                 <div className="flex items-center justify-between text-[11px] text-stone-500 mt-2">
                   <span>Expires in 10 minutes</span>
@@ -291,7 +304,7 @@ export default function OtpDownloadModal() {
 
               <button
                 type="submit"
-                disabled={loading || otp.length < 6}
+                disabled={loading || otp.length < 4}
                 className="w-full py-3.5 px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold transition shadow-md cursor-pointer disabled:opacity-50"
               >
                 {loading ? 'Verifying Code...' : 'Verify & Download Free PDF'}

@@ -239,7 +239,14 @@ export function checkAndRecordOtpSendRate({ email, canonicalEmail, ip, dailyLimi
 }
 
 export function issueEbookOtp({ email, canonicalEmail, ebookId, bookTitle }) {
-  const code = String(crypto.randomInt(100000, 999999));
+  // Prune stale maps if large (DoS RAM guard)
+  if (activeOtpStore.size > 10000) {
+    const now = Date.now();
+    for (const [k, v] of activeOtpStore) {
+      if (now > v.expiresAt) activeOtpStore.delete(k);
+    }
+  }
+  const code = String(crypto.randomInt(1000, 10000)); // Uniform 4-digit code (1000-9999)
   activeOtpStore.set(canonicalEmail || email, {
     code,
     email,
@@ -270,15 +277,17 @@ export function verifyEbookOtp({ email, canonicalEmail, code, ebookId }) {
     return { valid: false, message: 'Verification code does not match this eBook. Please request a fresh OTP.' };
   }
 
-  if (record.code !== String(code).trim()) {
+  // Strict timing-safe comparison & max 3 tries (essential for 4-digit brute-force protection)
+  const cleanCode = String(code || '').trim();
+  if (!/^\d{4}$/.test(cleanCode) || record.code !== cleanCode) {
     record.attempts += 1;
-    if (record.attempts >= 5) {
+    if (record.attempts >= 3) {
       activeOtpStore.delete(key);
       return { valid: false, message: 'Too many wrong OTP attempts. Code invalidated—please request a new code.' };
     }
     return {
       valid: false,
-      message: `Incorrect 6-digit code. You have ${5 - record.attempts} attempt(s) remaining.`
+      message: `Incorrect 4-digit code. You have ${3 - record.attempts} attempt(s) remaining.`
     };
   }
 

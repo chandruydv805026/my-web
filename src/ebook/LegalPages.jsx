@@ -53,7 +53,7 @@ export default function LegalPages() {
           <BookOpen className="w-5 h-5 text-amber-700 flex-shrink-0 mt-0.5" />
           <div className="text-xs text-stone-600 space-y-1">
             <strong className="text-slate-900 block">Zero Login Required</strong>
-            <span>Simply enter a valid email address and confirm your 6-digit verification code to unlock and keep any PDF edition for personal use.</span>
+            <span>Simply enter a valid email address and confirm your 4-digit verification code to unlock and keep any PDF edition for personal use.</span>
           </div>
         </div>
       </Container>
@@ -101,7 +101,7 @@ export default function LegalPages() {
           1. Email Verification &amp; Data Use
         </h3>
         <p>
-          To prevent automated spam and deliver protected PDF links, we ask visitors to verify a valid email address via a one-time 6-digit verification code (OTP). We store your email address alongside the title of the book downloaded and referral source strictly for delivery security, anti-abuse limits, and occasional notifications of new free editions. You may request removal at any time by contacting us at <strong>{contactEmail}</strong>.
+          To prevent automated spam and deliver protected PDF links, we ask visitors to verify a valid email address via a one-time 4-digit verification code (OTP). We store your email address alongside the title of the book downloaded and referral source strictly for delivery security, anti-abuse limits, and occasional notifications of new free editions. You may request removal at any time by contacting us at <strong>{contactEmail}</strong>.
         </p>
         <h3 className="font-serif-editorial text-xl font-semibold text-[#0F172A] pt-2">
           2. Cookies, Analytics &amp; Third-Party Advertising

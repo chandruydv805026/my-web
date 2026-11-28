@@ -556,7 +556,7 @@ export default function AdminEbookStudio() {
                   <span>Verified Email Downloads Log</span>
                 </h3>
                 <p className="text-xs text-stone-500 mt-0.5">
-                  Every row below passed disposable-email blocking &amp; 6-digit OTP verification.
+                  Every row below passed disposable-email blocking &amp; 4-digit OTP verification.
                 </p>
               </div>
 

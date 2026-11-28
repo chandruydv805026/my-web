@@ -381,7 +381,7 @@ export const sendEbookDownloadOtp = async ({ email, code, bookTitle = 'Your Free
       </div>
       <div style="padding: 32px 24px; text-align: center; background: #faf8f5;">
         <p style="color: #334155; font-size: 14px; margin: 0 0 22px 0; line-height: 1.6;">
-          Enter the 6-digit verification code below on <strong>ratufresh.me</strong> to unlock and download your free copy of<br/>
+          Enter the 4-digit verification code below on <strong>ratufresh.me</strong> to unlock and download your free copy of<br/>
           <strong style="color: #0f172a;">“${bookTitle}”</strong>
         </p>
         <div style="background: #ffffff; border: 2px solid #0f172a; border-radius: 12px; padding: 18px 28px; display: inline-block; letter-spacing: 10px; font-size: 32px; font-weight: 800; color: #0f172a; font-family: monospace; margin-bottom: 22px;">
