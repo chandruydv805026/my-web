@@ -358,6 +358,67 @@ export const sendEmailVerificationOtp = async ({ email, name, code }) => {
   });
 };
 
+/**
+ * International Clean Editorial OTP Email for RatuFresh Free eBook Library
+ */
+export const sendEbookDownloadOtp = async ({ email, code, bookTitle = 'Your Free eBook' }) => {
+  const resend = getResendClient();
+  if (!resend) {
+    console.warn('⚠️ Resend API key missing for eBook OTP.');
+    return { success: false, error: 'Email delivery service unavailable.' };
+  }
+
+  const emailFrom = 'RatuFresh Library <auth@ratufresh.me>';
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 520px; margin: 0 auto; background: #ffffff; border: 1px solid #e7e2da; border-radius: 16px; overflow: hidden;">
+      <div style="background: #0f172a; padding: 28px 24px; text-align: center; color: #ffffff;">
+        <div style="font-size: 11px; letter-spacing: 2.5px; text-transform: uppercase; color: #fcd34d; font-weight: 700; margin-bottom: 6px;">
+          RatuFresh Digital Library
+        </div>
+        <h1 style="margin: 0; font-size: 22px; font-weight: 700; font-family: Georgia, serif; color: #ffffff;">
+          Your Download Verification Code
+        </h1>
+      </div>
+      <div style="padding: 32px 24px; text-align: center; background: #faf8f5;">
+        <p style="color: #334155; font-size: 14px; margin: 0 0 22px 0; line-height: 1.6;">
+          Enter the 6-digit verification code below on <strong>ratufresh.me</strong> to unlock and download your free copy of<br/>
+          <strong style="color: #0f172a;">“${bookTitle}”</strong>
+        </p>
+        <div style="background: #ffffff; border: 2px solid #0f172a; border-radius: 12px; padding: 18px 28px; display: inline-block; letter-spacing: 10px; font-size: 32px; font-weight: 800; color: #0f172a; font-family: monospace; margin-bottom: 22px;">
+          ${code}
+        </div>
+        <p style="color: #475569; font-size: 12px; margin: 0 0 6px 0;">
+          This code expires in <strong>10 minutes</strong>.
+        </p>
+        <p style="color: #94a3b8; font-size: 11px; margin: 0;">
+          If you didn't request this download, you can safely ignore this email.
+        </p>
+      </div>
+      <div style="background: #ffffff; border-top: 1px solid #e7e2da; padding: 14px 20px; text-align: center; font-size: 11px; color: #64748b;">
+        RatuFresh Press &bull; Curated Free Visual eBooks &bull; https://ratufresh.me
+      </div>
+    </div>
+  `;
+
+  try {
+    const result = await resend.emails.send({
+      from: emailFrom,
+      to: [email],
+      subject: `${code} — Verification code for your free PDF (${bookTitle})`,
+      html
+    });
+    if (result.error) {
+      console.warn('⚠️ Resend eBook OTP notice:', result.error.message);
+      return { success: false, error: result.error.message };
+    }
+    console.log(`📧 [EBOOK OTP SENT] To: ${email} | Book: "${bookTitle}" | ID: ${result.data?.id}`);
+    return { success: true, id: result.data?.id };
+  } catch (err) {
+    console.error('⚠️ eBook OTP email error:', err.message);
+    return { success: false, error: err.message };
+  }
+};
+
 export const getNotificationLogs = () => {
   return notificationHistory;
 };

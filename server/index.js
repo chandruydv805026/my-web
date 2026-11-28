@@ -18,20 +18,32 @@ const __dirname = path.dirname(__filename);
 
 dotenv.config({ path: path.join(__dirname, '.env') });
 
+import crypto from 'node:crypto';
 import Product from './models/Product.js';
 import Order from './models/Order.js';
 import User from './models/User.js';
 import Coupon from './models/Coupon.js';
 import Ebook from './models/Ebook.js';
 import Subscriber from './models/Subscriber.js';
+import DownloadLog from './models/DownloadLog.js';
+import TrafficVisit from './models/TrafficVisit.js';
+import SiteConfig from './models/SiteConfig.js';
 import { SEED_EBOOKS } from './data/seedEbooks.js';
 import { streamGeneratedEbookPdf } from './services/ebookPdfService.js';
+import {
+  validateRealEmail,
+  checkAndRecordOtpSendRate,
+  issueEbookOtp,
+  verifyEbookOtp,
+  getCanonicalEmail
+} from './services/emailSecurityService.js';
 import { v2 as cloudinary } from 'cloudinary';
 import { 
   sendOrderNotification, 
   sendOrderStatusUpdate, 
   sendWelcomeNotification, 
   sendEmailVerificationOtp,
+  sendEbookDownloadOtp,
   sendMarketingBroadcast,
   getNotificationLogs 
 } from './services/notificationService.js';
@@ -136,12 +148,23 @@ const rateLimiter = (limit = 15, windowMs = 60 * 1000) => (req, res, next) => {
   next();
 };
 
-// Uploads directory
+// Uploads & Protected Private PDF Directories
 const uploadsDir = path.join(__dirname, 'uploads');
 if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });
 }
-app.use('/uploads', express.static(uploadsDir));
+const privatePdfDir = path.join(__dirname, 'private_pdfs');
+if (!fs.existsSync(privatePdfDir)) {
+  fs.mkdirSync(privatePdfDir, { recursive: true });
+}
+
+// Block direct access to any PDF under /uploads — cover images only!
+app.use('/uploads', (req, res, next) => {
+  if (req.path.toLowerCase().endsWith('.pdf')) {
+    return res.status(403).json({ success: false, message: 'Direct PDF access is disabled. Email verification required.' });
+  }
+  next();
+}, express.static(uploadsDir));
 
 // Multer Storage Configuration
 const storage = multer.diskStorage({
@@ -1880,7 +1903,7 @@ app.post('/api/notifications/broadcast', requireAdmin, async (req, res) => {
   }
 });
 
-// ================= RATUFRESH PRESS — GLOBAL EBOOK API ROUTES ================= //
+// ================= RATUFRESH PRESS — PROTECTED EBOOK & ANALYTICS ROUTES ================= //
 
 const buildSlug = (title = '') =>
   String(title)
@@ -1888,18 +1911,72 @@ const buildSlug = (title = '') =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '') || `edition-${Date.now()}`;
 
-// GET /api/ebooks — Fetch published global free eBooks (or all if ?all=true with admin)
+// Sanitize eBook before returning publicly (NEVER leak raw pdfUrl publicly!)
+const sanitizePublicEbook = (doc, isAdminCaller = false) => {
+  const obj = typeof doc?.toJSON === 'function' ? doc.toJSON() : { ...doc };
+  const hasCustomPdf = Boolean(obj.pdfUrl);
+  if (!isAdminCaller) {
+    delete obj.pdfUrl;
+  }
+  obj.hasCustomPdf = hasCustomPdf;
+  return obj;
+};
+
+// Short-lived in-memory signed token registry for protected PDF downloads
+const issuedDownloadTokens = new Map();
+
+// Helper to resolve eBook by ObjectId, slug, or seed fallback
+async function resolveEbookByIdOrSlug(param) {
+  if (!param) return null;
+  if (String(param).startsWith('seed-')) {
+    const idx = Number(String(param).replace('seed-', '')) - 1;
+    const item = SEED_EBOOKS[idx];
+    return item ? { ...item, id: param } : null;
+  }
+  if (mongoose.connection.readyState === 1) {
+    if (mongoose.Types.ObjectId.isValid(param)) {
+      const found = await Ebook.findById(param);
+      if (found) return found;
+    }
+    const bySlug = await Ebook.findOne({ slug: param });
+    if (bySlug) return bySlug;
+  }
+  return null;
+}
+
+// Helper to get or initialize SiteConfig
+async function getOrCreateSiteConfig() {
+  if (mongoose.connection.readyState !== 1) {
+    return { downloadRule: 'multi', dailyOtpLimit: 8, gaMeasurementId: '', contactEmail: 'hello@ratufresh.me' };
+  }
+  let cfg = await SiteConfig.findOne({ key: 'main' });
+  if (!cfg) {
+    cfg = await SiteConfig.create({ key: 'main', downloadRule: 'multi', dailyOtpLimit: 8, contactEmail: 'hello@ratufresh.me' });
+  }
+  return cfg;
+}
+
+// 1. GET /api/ebooks — Public catalog (raw PDF links completely stripped!)
 app.get('/api/ebooks', async (req, res) => {
   try {
     const { category, search, sort, all } = req.query;
 
+    let isAdminCaller = false;
+    if (all === 'true') {
+      try {
+        const token = req.cookies?.ratumart_session || (req.headers.authorization && req.headers.authorization.split(' ')[1]);
+        const decoded = token ? jwt.verify(token, JWT_SECRET) : null;
+        isAdminCaller = decoded?.role === 'admin';
+      } catch {}
+    }
+
     if (mongoose.connection.readyState !== 1) {
-      const fallback = SEED_EBOOKS.map((b, i) => ({ ...b, id: `seed-${i + 1}` }));
+      const fallback = SEED_EBOOKS.map((b, i) => sanitizePublicEbook({ ...b, id: `seed-${i + 1}` }, isAdminCaller));
       return res.json({ success: true, count: fallback.length, ebooks: fallback });
     }
 
     const filter = {};
-    if (all !== 'true') {
+    if (!isAdminCaller) {
       filter.published = { $ne: false };
     }
     if (category && category !== 'All Editions' && category !== 'all') {
@@ -1919,61 +1996,227 @@ app.get('/api/ebooks', async (req, res) => {
     else if (sort === 'quickest') sortObj = { pageCount: 1 };
     else if (sort === 'rating') sortObj = { rating: -1, downloadCount: -1 };
 
-    const ebooks = await Ebook.find(filter).sort(sortObj);
+    const rawEbooks = await Ebook.find(filter).sort(sortObj);
+    const ebooks = rawEbooks.map((b) => sanitizePublicEbook(b, isAdminCaller));
     res.json({ success: true, count: ebooks.length, ebooks });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// GET /api/ebooks/:id — Single eBook details
-app.get('/api/ebooks/:id', async (req, res) => {
+// 2. POST /api/ebooks/request-otp — Validate real email, block temp-mail/+alias, enforce rate limits & send 6-digit OTP
+app.post('/api/ebooks/request-otp', async (req, res) => {
   try {
-    const param = req.params.id;
-    let ebook = null;
-    if (mongoose.Types.ObjectId.isValid(param)) {
-      ebook = await Ebook.findById(param);
+    const { email, ebookId } = req.body;
+    const ip = req.ip || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown';
+
+    if (!ebookId) {
+      return res.status(400).json({ success: false, message: 'Book selection is required.' });
     }
+
+    const emailCheck = await validateRealEmail(email);
+    if (!emailCheck.valid) {
+      return res.status(400).json({ success: false, message: emailCheck.message });
+    }
+
+    const ebook = await resolveEbookByIdOrSlug(ebookId);
     if (!ebook) {
-      ebook = await Ebook.findOne({ slug: param });
+      return res.status(404).json({ success: false, message: 'Selected eBook could not be found.' });
     }
-    if (!ebook) {
-      return res.status(404).json({ success: false, message: 'Edition not found.' });
+
+    const config = await getOrCreateSiteConfig();
+
+    // Enforce Option A (Strict: max 1 eBook per real email) if toggled in Admin
+    if (config.downloadRule === 'strict' && mongoose.connection.readyState === 1) {
+      const priorDownload = await DownloadLog.findOne({ canonicalEmail: emailCheck.canonicalEmail });
+      if (priorDownload) {
+        return res.status(403).json({
+          success: false,
+          ruleBlocked: true,
+          message: `This email (${emailCheck.email}) has already unlocked "${priorDownload.bookTitle}". Only 1 free eBook is allowed per email — please enter another valid email address to download this edition.`
+        });
+      }
     }
-    res.json({ success: true, ebook });
+
+    // Enforce 60s cooldown, max 3 requests/10min, daily OTP cap & IP limit
+    const rate = checkAndRecordOtpSendRate({
+      email: emailCheck.email,
+      canonicalEmail: emailCheck.canonicalEmail,
+      ip,
+      dailyLimit: config.dailyOtpLimit || 8
+    });
+
+    if (!rate.allowed) {
+      return res.status(rate.status || 429).json({
+        success: false,
+        retryAfterSeconds: rate.retryAfterSeconds,
+        message: rate.message
+      });
+    }
+
+    const code = issueEbookOtp({
+      email: emailCheck.email,
+      canonicalEmail: emailCheck.canonicalEmail,
+      ebookId: ebook._id ? ebook._id.toString() : ebook.id,
+      bookTitle: ebook.title
+    });
+
+    const mailResult = await sendEbookDownloadOtp({
+      email: emailCheck.email,
+      code,
+      bookTitle: ebook.title
+    });
+
+    if (!mailResult.success) {
+      console.warn('⚠️ OTP send note:', mailResult.error);
+    }
+
+    res.json({
+      success: true,
+      message: `A 6-digit verification code has been sent to ${emailCheck.email}. It expires in 10 minutes.`,
+      cooldownSeconds: 60
+    });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, message: err.message });
   }
 });
 
-// GET /api/ebooks/:id/download — Increment download counter & deliver genuine PDF
-app.get('/api/ebooks/:id/download', async (req, res) => {
+// 3. POST /api/ebooks/verify-otp — Verify OTP, log conversion with traffic source & issue protected download token
+app.post('/api/ebooks/verify-otp', async (req, res) => {
   try {
-    const param = req.params.id;
-    let ebook = null;
+    const { email, code, ebookId, trafficSource = 'Direct', utmCampaign = '' } = req.body;
+    const ip = req.ip || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown';
 
-    if (param.startsWith('seed-')) {
-      const idx = Number(param.replace('seed-', '')) - 1;
-      ebook = SEED_EBOOKS[idx];
-    } else if (mongoose.connection.readyState === 1) {
-      if (mongoose.Types.ObjectId.isValid(param)) {
-        ebook = await Ebook.findByIdAndUpdate(
-          param,
-          { $inc: { downloadCount: 1 } },
-          { new: true }
-        );
-      }
-      if (!ebook) {
-        ebook = await Ebook.findOneAndUpdate(
-          { slug: param },
-          { $inc: { downloadCount: 1 } },
-          { new: true }
-        );
+    const emailCheck = await validateRealEmail(email);
+    if (!emailCheck.valid) {
+      return res.status(400).json({ success: false, message: emailCheck.message });
+    }
+
+    const ebook = await resolveEbookByIdOrSlug(ebookId);
+    if (!ebook) {
+      return res.status(404).json({ success: false, message: 'Selected eBook could not be found.' });
+    }
+    const targetEbookId = ebook._id ? ebook._id.toString() : ebook.id;
+
+    const otpResult = verifyEbookOtp({
+      email: emailCheck.email,
+      canonicalEmail: emailCheck.canonicalEmail,
+      code,
+      ebookId: targetEbookId
+    });
+
+    if (!otpResult.valid) {
+      return res.status(400).json({ success: false, message: otpResult.message });
+    }
+
+    const config = await getOrCreateSiteConfig();
+    if (config.downloadRule === 'strict' && mongoose.connection.readyState === 1) {
+      const priorDownload = await DownloadLog.findOne({ canonicalEmail: emailCheck.canonicalEmail });
+      if (priorDownload) {
+        return res.status(403).json({
+          success: false,
+          ruleBlocked: true,
+          message: 'This email has already downloaded its 1 allowed free eBook. Please use a different email address.'
+        });
       }
     }
 
+    // Record Verified Download & Subscriber in MongoDB
+    if (mongoose.connection.readyState === 1) {
+      await DownloadLog.create({
+        email: emailCheck.email,
+        canonicalEmail: emailCheck.canonicalEmail,
+        ebookId: targetEbookId,
+        bookTitle: ebook.title,
+        trafficSource: String(trafficSource || 'Direct').slice(0, 60),
+        utmCampaign: String(utmCampaign || '').slice(0, 100),
+        ipAddress: String(ip).slice(0, 80)
+      });
+
+      await Subscriber.findOneAndUpdate(
+        { email: emailCheck.email },
+        {
+          $setOnInsert: { email: emailCheck.email, source: `otp_${String(trafficSource || 'direct').toLowerCase()}` },
+          $addToSet: { downloadedBooks: ebook.title }
+        },
+        { upsert: true }
+      );
+
+      if (ebook._id) {
+        await Ebook.findByIdAndUpdate(ebook._id, { $inc: { downloadCount: 1 } });
+      }
+    }
+
+    // Issue Short-Lived Signed Protected Token (15 minutes validity, max 5 hits)
+    const jti = crypto.randomBytes(16).toString('hex');
+    const token = jwt.sign(
+      {
+        jti,
+        type: 'protected_pdf',
+        ebookId: targetEbookId,
+        email: emailCheck.email
+      },
+      JWT_SECRET,
+      { expiresIn: '15m' }
+    );
+
+    issuedDownloadTokens.set(jti, {
+      ebookId: targetEbookId,
+      email: emailCheck.email,
+      hits: 0,
+      expiresAt: Date.now() + 15 * 60 * 1000
+    });
+
+    const safeFilename = (ebook.title || 'RatuFresh-Edition')
+      .replace(/[^a-zA-Z0-9\s-]/g, '')
+      .trim()
+      .replace(/\s+/g, '-') + '.pdf';
+
+    res.json({
+      success: true,
+      message: 'Email verified! Your protected PDF download is unlocked.',
+      downloadUrl: `/api/ebooks/protected-download?token=${encodeURIComponent(token)}`,
+      filename: safeFilename,
+      bookTitle: ebook.title
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// 4. GET /api/ebooks/protected-download — Token-gated PDF delivery (never expose direct PDF links!)
+app.get('/api/ebooks/protected-download', async (req, res) => {
+  try {
+    const token = req.query.token;
+    if (!token) {
+      return res.status(403).json({ success: false, message: 'Protected download token missing. Verify your email first.' });
+    }
+
+    let decoded;
+    try {
+      decoded = jwt.verify(String(token), JWT_SECRET);
+    } catch {
+      return res.status(403).json({ success: false, message: 'Download link expired or invalid. Please request a fresh verification code.' });
+    }
+
+    if (!decoded || decoded.type !== 'protected_pdf' || !decoded.jti) {
+      return res.status(403).json({ success: false, message: 'Invalid download token.' });
+    }
+
+    const tokenState = issuedDownloadTokens.get(decoded.jti);
+    if (!tokenState || Date.now() > tokenState.expiresAt) {
+      issuedDownloadTokens.delete(decoded.jti);
+      return res.status(403).json({ success: false, message: 'Download session expired. Please verify your email again.' });
+    }
+
+    if (tokenState.hits >= 5) {
+      return res.status(403).json({ success: false, message: 'Maximum download attempts reached for this link.' });
+    }
+    tokenState.hits += 1;
+
+    const ebook = await resolveEbookByIdOrSlug(decoded.ebookId);
     if (!ebook) {
-      return res.status(404).json({ success: false, message: 'eBook not found for download.' });
+      return res.status(404).json({ success: false, message: 'eBook not found.' });
     }
 
     const safeFilename = (ebook.title || 'RatuFresh-Edition')
@@ -1981,7 +2224,18 @@ app.get('/api/ebooks/:id/download', async (req, res) => {
       .trim()
       .replace(/\s+/g, '-') + '.pdf';
 
-    // If admin attached a custom uploaded local PDF
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+
+    // If admin uploaded custom private local PDF
+    if (ebook.pdfUrl && ebook.pdfUrl.startsWith('private://')) {
+      const localFile = path.join(privatePdfDir, path.basename(ebook.pdfUrl.replace('private://', '')));
+      if (fs.existsSync(localFile)) {
+        return res.download(localFile, safeFilename);
+      }
+    }
+
+    // Legacy local uploads check
     if (ebook.pdfUrl && ebook.pdfUrl.startsWith('/uploads/')) {
       const localFile = path.join(uploadsDir, path.basename(ebook.pdfUrl));
       if (fs.existsSync(localFile)) {
@@ -1989,7 +2243,7 @@ app.get('/api/ebooks/:id/download', async (req, res) => {
       }
     }
 
-    // If admin uploaded an external / Cloudinary PDF URL, proxy stream cleanly as attachment
+    // Proxy custom Cloudinary RAW PDF cleanly without ever exposing Cloudinary URL
     if (ebook.pdfUrl && ebook.pdfUrl.startsWith('http')) {
       try {
         const pdfRes = await fetch(ebook.pdfUrl);
@@ -2004,14 +2258,13 @@ app.get('/api/ebooks/:id/download', async (req, res) => {
       }
     }
 
-    // Default / Dynamic Typeset Multi-Page PDF Edition
     return streamGeneratedEbookPdf(ebook, res);
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// POST /api/ebooks/upload-cover — Admin Cover Upload (Cloudinary / Local)
+// 5. POST /api/ebooks/upload-cover — Admin Cover Upload (Cloudinary / Local)
 app.post('/api/ebooks/upload-cover', requireAdmin, upload.single('file'), async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ success: false, message: 'No image file uploaded.' });
@@ -2046,7 +2299,7 @@ app.post('/api/ebooks/upload-cover', requireAdmin, upload.single('file'), async 
   }
 });
 
-// POST /api/ebooks/upload-pdf — Admin Real PDF Upload (Cloudinary RAW / Local)
+// 6. POST /api/ebooks/upload-pdf — Admin Private PDF Upload (Cloudinary RAW / Private Directory)
 app.post('/api/ebooks/upload-pdf', requireAdmin, upload.single('file'), async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ success: false, message: 'No PDF file selected.' });
@@ -2080,22 +2333,46 @@ app.post('/api/ebooks/upload-pdf', requireAdmin, upload.single('file'), async (r
           storage: 'cloudinary'
         });
       } catch (err) {
-        console.warn('Cloudinary PDF upload fallback to local:', err.message);
+        console.warn('Cloudinary PDF upload fallback to private folder:', err.message);
       }
     }
 
+    // Store securely in non-public privatePdfDir
+    const privateFilename = `protected_${req.file.filename}`;
+    fs.renameSync(req.file.path, path.join(privatePdfDir, privateFilename));
     return res.json({
       success: true,
-      url: `/uploads/${req.file.filename}`,
+      url: `private://${privateFilename}`,
       fileSize: fileSizeMb,
-      storage: 'local'
+      storage: 'private'
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// POST /api/ebooks — Create New eBook (Admin Protected)
+// 7. GET /api/ebooks/:id — Single eBook details (pdfUrl strictly hidden)
+app.get('/api/ebooks/:id', async (req, res) => {
+  try {
+    const ebook = await resolveEbookByIdOrSlug(req.params.id);
+    if (!ebook) {
+      return res.status(404).json({ success: false, message: 'Edition not found.' });
+    }
+    res.json({ success: true, ebook: sanitizePublicEbook(ebook, false) });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 8. Lock old direct download path permanently
+app.get('/api/ebooks/:id/download', (req, res) => {
+  res.status(403).json({
+    success: false,
+    message: 'Direct PDF downloads are disabled. Please verify your email OTP to unlock this download.'
+  });
+});
+
+// 9. POST /api/ebooks — Create New eBook (Admin Protected)
 app.post('/api/ebooks', requireAdmin, async (req, res) => {
   try {
     const b = req.body;
@@ -2130,7 +2407,7 @@ app.post('/api/ebooks', requireAdmin, async (req, res) => {
       language: b.language || 'English',
       edition: b.edition || '2026 Free Edition',
       isFree: true,
-      compareAtValue: b.compareAtValue || '$24',
+      compareAtValue: b.compareAtValue || '',
       rating: Number(b.rating) || 4.9,
       reviewCount: Number(b.reviewCount) || 12,
       downloadCount: Number(b.downloadCount) || 0,
@@ -2144,7 +2421,7 @@ app.post('/api/ebooks', requireAdmin, async (req, res) => {
   }
 });
 
-// PUT / PATCH /api/ebooks/:id — Update eBook (Admin Protected)
+// 10. PUT / PATCH /api/ebooks/:id — Update eBook (Admin Protected)
 const handleEbookUpdate = async (req, res) => {
   try {
     const b = { ...req.body };
@@ -2154,7 +2431,7 @@ const handleEbookUpdate = async (req, res) => {
     if (typeof b.keyTakeaways === 'string') {
       b.keyTakeaways = b.keyTakeaways.split('\n').map(s => s.trim()).filter(Boolean);
     }
-    const ebook = await Ebook.findByIdAndUpdate(req.params.id, b, { new: true });
+    const ebook = await Ebook.findByIdAndUpdate(req.params.id, b, { returnDocument: 'after' });
     if (!ebook) return res.status(404).json({ success: false, message: 'eBook not found.' });
     res.json({ success: true, ebook });
   } catch (err) {
@@ -2164,7 +2441,7 @@ const handleEbookUpdate = async (req, res) => {
 app.put('/api/ebooks/:id', requireAdmin, handleEbookUpdate);
 app.patch('/api/ebooks/:id', requireAdmin, handleEbookUpdate);
 
-// DELETE /api/ebooks/:id — Delete eBook (Admin Protected)
+// 11. DELETE /api/ebooks/:id — Delete eBook (Admin Protected)
 app.delete('/api/ebooks/:id', requireAdmin, async (req, res) => {
   try {
     await Ebook.findByIdAndDelete(req.params.id);
@@ -2174,17 +2451,130 @@ app.delete('/api/ebooks/:id', requireAdmin, async (req, res) => {
   }
 });
 
-// POST /api/subscribers — Save global reader email (Newsletter or Download capture)
+// 12. Site Config (Public Read / Admin Update for Strict vs Multi-Download Rule + GA4 ID)
+app.get('/api/site-config', async (req, res) => {
+  try {
+    const cfg = await getOrCreateSiteConfig();
+    res.json({
+      success: true,
+      config: {
+        downloadRule: cfg.downloadRule || 'multi',
+        dailyOtpLimit: cfg.dailyOtpLimit || 8,
+        gaMeasurementId: cfg.gaMeasurementId || '',
+        contactEmail: cfg.contactEmail || 'hello@ratufresh.me'
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.put('/api/site-config', requireAdmin, async (req, res) => {
+  try {
+    const { downloadRule, dailyOtpLimit, gaMeasurementId, contactEmail } = req.body;
+    const cfg = await SiteConfig.findOneAndUpdate(
+      { key: 'main' },
+      {
+        ...(downloadRule === 'strict' || downloadRule === 'multi' ? { downloadRule } : {}),
+        ...(dailyOtpLimit ? { dailyOtpLimit: Math.max(1, Number(dailyOtpLimit)) } : {}),
+        ...(gaMeasurementId !== undefined ? { gaMeasurementId: String(gaMeasurementId).trim() } : {}),
+        ...(contactEmail ? { contactEmail: String(contactEmail).trim() } : {})
+      },
+      { upsert: true, returnDocument: 'after' }
+    );
+    res.json({ success: true, config: cfg });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 13. Traffic & UTM Tracking Endpoints (Pinterest, Reels, YouTube, X, Threads)
+app.post('/api/track/visit', async (req, res) => {
+  try {
+    if (mongoose.connection.readyState !== 1) return res.json({ success: true });
+    const { source = 'Direct', utmMedium = '', utmCampaign = '', referrer = '', landingPath = '/' } = req.body;
+    await TrafficVisit.create({
+      source: String(source).slice(0, 60),
+      utmMedium: String(utmMedium).slice(0, 80),
+      utmCampaign: String(utmCampaign).slice(0, 120),
+      referrer: String(referrer).slice(0, 250),
+      landingPath: String(landingPath).slice(0, 120)
+    });
+    res.json({ success: true });
+  } catch {
+    res.json({ success: true });
+  }
+});
+
+app.get('/api/traffic-stats', requireAdmin, async (req, res) => {
+  try {
+    const [visitAgg, downloadAgg, totalVisits, totalLogs] = await Promise.all([
+      TrafficVisit.aggregate([{ $group: { _id: '$source', count: { $sum: 1 } } }, { $sort: { count: -1 } }]),
+      DownloadLog.aggregate([{ $group: { _id: '$trafficSource', count: { $sum: 1 } } }, { $sort: { count: -1 } }]),
+      TrafficVisit.countDocuments(),
+      DownloadLog.countDocuments()
+    ]);
+
+    res.json({
+      success: true,
+      totalVisits,
+      totalVerifiedDownloads: totalLogs,
+      visitsBySource: visitAgg.map((v) => ({ source: v._id || 'Direct', count: v.count })),
+      downloadsBySource: downloadAgg.map((d) => ({ source: d._id || 'Direct', count: d.count }))
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 14. Verified Email Download Logs + 1-Click CSV / Excel Export (Admin Protected)
+app.get('/api/download-logs', requireAdmin, async (req, res) => {
+  try {
+    const logs = await DownloadLog.find().sort({ createdAt: -1 }).limit(1000);
+    const uniqueEmailsCount = new Set(logs.map((l) => l.canonicalEmail || l.email)).size;
+    res.json({ success: true, count: logs.length, uniqueEmailsCount, logs });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/download-logs/export', requireAdmin, async (req, res) => {
+  try {
+    const logs = await DownloadLog.find().sort({ createdAt: -1 });
+    const escapeCsv = (val) => `"${String(val || '').replace(/"/g, '""')}"`;
+
+    const header = ['Email ID', 'Downloaded Book Name', 'Traffic Source', 'Campaign', 'Date & Time (UTC)'].join(',');
+    const rows = logs.map((log) =>
+      [
+        escapeCsv(log.email),
+        escapeCsv(log.bookTitle),
+        escapeCsv(log.trafficSource || 'Direct'),
+        escapeCsv(log.utmCampaign || ''),
+        escapeCsv(log.createdAt ? new Date(log.createdAt).toISOString() : '')
+      ].join(',')
+    );
+
+    // UTF-8 BOM ensures Excel opens formatting cleanly
+    const csvContent = '\uFEFF' + [header, ...rows].join('\n');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="ratufresh-verified-emails-${Date.now()}.csv"`);
+    res.send(csvContent);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 15. Legacy Newsletter / Subscriber endpoints
 app.post('/api/subscribers', rateLimiter(20, 60000), async (req, res) => {
   try {
     const { email, name = '', bookTitle = '', source = 'newsletter' } = req.body;
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      return res.status(400).json({ success: false, message: 'Please enter a valid email address.' });
+    const emailCheck = await validateRealEmail(email);
+    if (!emailCheck.valid) {
+      return res.status(400).json({ success: false, message: emailCheck.message });
     }
 
-    const cleanEmail = email.trim().toLowerCase();
     const updateOps = {
-      $setOnInsert: { email: cleanEmail, source },
+      $setOnInsert: { email: emailCheck.email, source },
       ...(name.trim() ? { $set: { name: name.trim() } } : {})
     };
     if (bookTitle.trim()) {
@@ -2192,14 +2582,14 @@ app.post('/api/subscribers', rateLimiter(20, 60000), async (req, res) => {
     }
 
     const subscriber = await Subscriber.findOneAndUpdate(
-      { email: cleanEmail },
+      { email: emailCheck.email },
       updateOps,
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
 
     res.json({
       success: true,
-      message: 'Welcome to RatuFresh Press! You will receive new free editions first.',
+      message: 'Subscribed! You will receive new free eBook releases.',
       subscriber
     });
   } catch (err) {
@@ -2207,7 +2597,6 @@ app.post('/api/subscribers', rateLimiter(20, 60000), async (req, res) => {
   }
 });
 
-// GET /api/subscribers — View Subscribers (Admin Protected)
 app.get('/api/subscribers', requireAdmin, async (req, res) => {
   try {
     const subscribers = await Subscriber.find().sort({ createdAt: -1 });
@@ -2217,7 +2606,6 @@ app.get('/api/subscribers', requireAdmin, async (req, res) => {
   }
 });
 
-// DELETE /api/subscribers/:id — Remove Subscriber (Admin Protected)
 app.delete('/api/subscribers/:id', requireAdmin, async (req, res) => {
   try {
     await Subscriber.findByIdAndDelete(req.params.id);
@@ -2227,12 +2615,12 @@ app.delete('/api/subscribers/:id', requireAdmin, async (req, res) => {
   }
 });
 
-// GET /api/ebooks-stats — Live Global eBook Library Metrics (Admin Protected)
 app.get('/api/ebooks-stats', requireAdmin, async (req, res) => {
   try {
     const ebooks = await Ebook.find();
     const totalEbooks = ebooks.length;
     const totalDownloads = ebooks.reduce((acc, b) => acc + (b.downloadCount || 0), 0);
+    const verifiedDownloadsCount = await DownloadLog.countDocuments();
     const totalSubscribers = await Subscriber.countDocuments();
     const publishedCount = ebooks.filter(b => b.published !== false).length;
 
@@ -2241,6 +2629,7 @@ app.get('/api/ebooks-stats', requireAdmin, async (req, res) => {
       totalEbooks,
       publishedCount,
       totalDownloads,
+      verifiedDownloadsCount,
       totalSubscribers
     });
   } catch (err) {

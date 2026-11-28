@@ -1,18 +1,55 @@
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
-import confetti from 'canvas-confetti';
 import { FALLBACK_EBOOKS } from '../data/ebooksFallback';
 
 const EbookContext = createContext();
 
+/**
+ * Resolves social/referral traffic source cleanly (Pinterest, Instagram/Reels, YouTube, X, Threads, Google, Direct)
+ */
+function detectTrafficAttribution() {
+  if (typeof window === 'undefined') return { source: 'Direct', utmMedium: '', utmCampaign: '' };
+
+  try {
+    const saved = sessionStorage.getItem('ratufresh_utm_attribution');
+    const params = new URLSearchParams(window.location.search);
+    const utmSource = (params.get('utm_source') || params.get('ref') || '').toLowerCase().trim();
+    const utmMedium = (params.get('utm_medium') || '').trim();
+    const utmCampaign = (params.get('utm_campaign') || '').trim();
+    const ref = (document.referrer || '').toLowerCase();
+
+    let detected = '';
+    const signal = `${utmSource} ${ref}`;
+
+    if (signal.includes('pinterest') || signal.includes('pin.it')) detected = 'Pinterest';
+    else if (signal.includes('instagram') || signal.includes('reels') || utmSource === 'ig') detected = 'Instagram / Reels';
+    else if (signal.includes('threads.net') || utmSource === 'threads') detected = 'Threads';
+    else if (signal.includes('youtube') || signal.includes('youtu.be') || utmSource === 'yt') detected = 'YouTube';
+    else if (signal.includes('twitter') || signal.includes('t.co') || signal.includes('x.com') || utmSource === 'x') detected = 'X (Twitter)';
+    else if (signal.includes('google.') || signal.includes('bing.') || utmSource === 'google') detected = 'Google Search';
+    else if (utmSource) detected = utmSource.charAt(0).toUpperCase() + utmSource.slice(1);
+
+    if (detected) {
+      const result = { source: detected, utmMedium, utmCampaign, referrer: document.referrer || '' };
+      sessionStorage.setItem('ratufresh_utm_attribution', JSON.stringify(result));
+      return result;
+    }
+
+    if (saved) return JSON.parse(saved);
+  } catch {}
+
+  return { source: 'Direct', utmMedium: '', utmCampaign: '', referrer: '' };
+}
+
 export const EbookProvider = ({ children }) => {
-  // Routing between Public Global Library & Creator Admin Studio (/admin or #admin)
-  const [isAdminMode, setIsAdminMode] = useState(() => {
+  // Path-based Clean Page Routing ('/', '/about', '/contact', '/privacy-policy', '/terms', '/admin')
+  const [currentRoute, setCurrentRoute] = useState(() => {
     if (typeof window !== 'undefined') {
       const p = window.location.pathname.toLowerCase();
       const h = window.location.hash.toLowerCase();
-      return p === '/admin' || p.startsWith('/admin/') || h === '#admin';
+      if (p === '/admin' || p.startsWith('/admin/') || h === '#admin') return '/admin';
+      if (['/about', '/contact', '/privacy-policy', '/terms'].includes(p)) return p;
     }
-    return false;
+    return '/';
   });
 
   useEffect(() => {
@@ -20,7 +57,9 @@ export const EbookProvider = ({ children }) => {
       if (typeof window !== 'undefined') {
         const p = window.location.pathname.toLowerCase();
         const h = window.location.hash.toLowerCase();
-        setIsAdminMode(p === '/admin' || p.startsWith('/admin/') || h === '#admin');
+        if (p === '/admin' || p.startsWith('/admin/') || h === '#admin') setCurrentRoute('/admin');
+        else if (['/about', '/contact', '/privacy-policy', '/terms'].includes(p)) setCurrentRoute(p);
+        else setCurrentRoute('/');
       }
     };
     window.addEventListener('popstate', syncRoute);
@@ -31,75 +70,120 @@ export const EbookProvider = ({ children }) => {
     };
   }, []);
 
-  const navigateHome = () => {
+  const navigateTo = (route) => {
     if (typeof window !== 'undefined') {
-      window.history.pushState({}, '', '/');
-      setIsAdminMode(false);
+      window.history.pushState({}, '', route);
+      setCurrentRoute(route);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 
-  const navigateAdmin = () => {
-    if (typeof window !== 'undefined') {
-      window.history.pushState({}, '', '/admin');
-      setIsAdminMode(true);
-    }
-  };
+  const isAdminMode = currentRoute === '/admin';
 
-  // Library Data
+  // Catalog & Filtering State
   const [ebooks, setEbooks] = useState(FALLBACK_EBOOKS);
   const [loading, setLoading] = useState(true);
-
-  // Filters & Discovery
   const [selectedCategory, setSelectedCategory] = useState('All Editions');
   const [searchTerm, setSearchTerm] = useState('');
-  const [sortBy, setSortBy] = useState('popular');
 
-  // Modals & Drawers
+  // Site Config & Traffic Attribution
+  const [siteConfig, setSiteConfig] = useState({
+    downloadRule: 'multi',
+    dailyOtpLimit: 8,
+    gaMeasurementId: '',
+    contactEmail: 'hello@ratufresh.me'
+  });
+  const [attribution] = useState(() => detectTrafficAttribution());
+
+  // Modals State (NO login / NO register — strictly clean OTP Download Modal & Book Info Modal)
+  const [otpModalBook, setOtpModalBook] = useState(null);
   const [selectedBook, setSelectedBook] = useState(null);
   const [readerBook, setReaderBook] = useState(null);
-  const [downloadPromptBook, setDownloadPromptBook] = useState(null);
-  const [isShelfOpen, setIsShelfOpen] = useState(false);
 
-  // Reading List / Saved Shelf (Persisted locally)
-  const [savedIds, setSavedIds] = useState(() => {
-    try {
-      const raw = localStorage.getItem('ratufresh_saved_ebooks');
-      return raw ? JSON.parse(raw) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('ratufresh_saved_ebooks', JSON.stringify(savedIds));
-    } catch {}
-  }, [savedIds]);
-
-  // Admin Session State
+  // Admin Session & Data
   const [adminUser, setAdminUser] = useState(null);
-  const [subscribers, setSubscribers] = useState([]);
+  const [downloadLogs, setDownloadLogs] = useState([]);
+  const [trafficStats, setTrafficStats] = useState(null);
 
-  // Toast Notification
+  // Toast Notifications
   const [toast, setToast] = useState(null);
   const showToast = (message, type = 'success') => {
     setToast({ message, type, id: Date.now() });
-    setTimeout(() => setToast(null), 3600);
+    setTimeout(() => setToast(null), 3800);
   };
 
-  // Fetch eBooks from MongoDB API
+  // Track Visitor Landing Once Per Browser Session + Load Config/GA4
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    // Fetch public config (strict vs multi rule, contact email, GA4 Measurement ID)
+    fetch('/api/site-config')
+      .then((r) => r.json())
+      .then((data) => {
+        if (data.success && data.config) {
+          setSiteConfig(data.config);
+
+          // Dynamically inject Google Analytics 4 if configured in Admin
+          const gaId = data.config.gaMeasurementId;
+          if (gaId && /^G-[A-Z0-9]+$/i.test(gaId) && !document.getElementById('ga4-script')) {
+            const s1 = document.createElement('script');
+            s1.id = 'ga4-script';
+            s1.async = true;
+            s1.src = `https://www.googletagmanager.com/gtag/js?id=${gaId}`;
+            document.head.appendChild(s1);
+
+            const s2 = document.createElement('script');
+            s2.textContent = `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${gaId}');`;
+            document.head.appendChild(s2);
+          }
+        }
+      })
+      .catch(() => {});
+
+    // Record visit source in MongoDB once per session (ignore /admin visits)
+    const p = window.location.pathname.toLowerCase();
+    if (!p.startsWith('/admin') && !sessionStorage.getItem('ratufresh_visit_tracked')) {
+      sessionStorage.setItem('ratufresh_visit_tracked', '1');
+      fetch('/api/track/visit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        keepalive: true,
+        body: JSON.stringify({
+          source: attribution.source,
+          utmMedium: attribution.utmMedium || '',
+          utmCampaign: attribution.utmCampaign || '',
+          referrer: document.referrer || '',
+          landingPath: p
+        })
+      }).catch(() => {});
+    }
+  }, [attribution]);
+
   const fetchEbooks = async (includeAll = false) => {
     try {
-      const res = await fetch(`/api/ebooks${includeAll ? '?all=true' : ''}`);
+      const res = await fetch(`/api/ebooks${includeAll ? '?all=true' : ''}`, { credentials: 'include' });
       const data = await res.json();
       if (data.success && Array.isArray(data.ebooks) && data.ebooks.length > 0) {
         setEbooks(data.ebooks);
       }
     } catch {
-      // Keep fallback data smoothly if server offline
+      // Fallback already populated cleanly
     } finally {
       setLoading(false);
     }
+  };
+
+  const fetchAdminAnalytics = async () => {
+    try {
+      const [logsRes, statsRes] = await Promise.all([
+        fetch('/api/download-logs', { credentials: 'include' }),
+        fetch('/api/traffic-stats', { credentials: 'include' })
+      ]);
+      const logsData = await logsRes.json();
+      const statsData = await statsRes.json();
+      if (logsData.success) setDownloadLogs(logsData.logs || []);
+      if (statsData.success) setTrafficStats(statsData);
+    } catch {}
   };
 
   const checkAdminSession = async () => {
@@ -108,147 +192,51 @@ export const EbookProvider = ({ children }) => {
       const data = await res.json();
       if (data.success && data.user && data.user.role === 'admin') {
         setAdminUser(data.user);
-        fetchSubscribers();
         fetchEbooks(true);
-      }
-    } catch {}
-  };
-
-  const fetchSubscribers = async () => {
-    try {
-      const res = await fetch('/api/subscribers', { credentials: 'include' });
-      const data = await res.json();
-      if (data.success && Array.isArray(data.subscribers)) {
-        setSubscribers(data.subscribers);
+        fetchAdminAnalytics();
       }
     } catch {}
   };
 
   useEffect(() => {
     fetchEbooks(isAdminMode);
-    if (isAdminMode) {
-      checkAdminSession();
-    }
+    if (isAdminMode) checkAdminSession();
   }, [isAdminMode]);
 
-  // Filtered & Sorted Books
   const filteredEbooks = useMemo(() => {
-    let list = [...ebooks].filter(b => b.published !== false);
+    let list = [...ebooks].filter((b) => b.published !== false);
 
     if (selectedCategory && selectedCategory !== 'All Editions') {
-      list = list.filter(b => b.category === selectedCategory);
+      list = list.filter((b) => b.category === selectedCategory);
     }
 
     if (searchTerm.trim()) {
       const q = searchTerm.toLowerCase();
-      list = list.filter(b =>
-        (b.title || '').toLowerCase().includes(q) ||
-        (b.subtitle || '').toLowerCase().includes(q) ||
-        (b.author || '').toLowerCase().includes(q) ||
-        (b.category || '').toLowerCase().includes(q)
+      list = list.filter(
+        (b) =>
+          (b.title || '').toLowerCase().includes(q) ||
+          (b.subtitle || '').toLowerCase().includes(q) ||
+          (b.description || '').toLowerCase().includes(q) ||
+          (b.category || '').toLowerCase().includes(q) ||
+          (b.author || '').toLowerCase().includes(q)
       );
     }
 
-    if (sortBy === 'newest') {
-      list.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
-    } else if (sortBy === 'quickest') {
-      list.sort((a, b) => (a.pageCount || 999) - (b.pageCount || 999));
-    } else {
-      list.sort((a, b) => (b.downloadCount || 0) - (a.downloadCount || 0));
-    }
-
     return list;
-  }, [ebooks, selectedCategory, searchTerm, sortBy]);
+  }, [ebooks, selectedCategory, searchTerm]);
 
-  // Hero Spotlight Edition
   const featuredBook = useMemo(() => {
-    return ebooks.find(b => b.featured && b.published !== false) || ebooks[0] || FALLBACK_EBOOKS[0];
+    return ebooks.find((b) => b.featured && b.published !== false) || ebooks[0] || FALLBACK_EBOOKS[0];
   }, [ebooks]);
 
-  const savedBooks = useMemo(() => {
-    return ebooks.filter(b => savedIds.includes(b.id) || savedIds.includes(b.slug));
-  }, [ebooks, savedIds]);
-
-  const toggleSaveBook = (book) => {
-    const key = book.id || book.slug;
-    const exists = savedIds.includes(key);
-    if (exists) {
-      setSavedIds(prev => prev.filter(id => id !== key));
-      showToast(`Removed "${book.title}" from your Reading Shelf`, 'info');
-    } else {
-      setSavedIds(prev => [...prev, key]);
-      showToast(`Saved "${book.title}" to your Reading Shelf`);
-    }
-  };
-
-  const isBookSaved = (book) => {
-    if (!book) return false;
-    return savedIds.includes(book.id) || savedIds.includes(book.slug);
-  };
-
-  // Trigger Genuine Instant PDF Download + Celebratory Toast + Optimistic Counter
-  const triggerPdfDownload = (book) => {
+  // Open Email -> OTP Verification Gate when user clicks "Download Free PDF"
+  const openDownloadGate = (book) => {
     if (!book) return;
-    const targetId = book.id || book._id || book.slug;
-
-    // Optimistic count bump in UI
-    setEbooks(prev =>
-      prev.map(item =>
-        (item.id === book.id || item.slug === book.slug)
-          ? { ...item, downloadCount: (item.downloadCount || 0) + 1 }
-          : item
-      )
-    );
-
-    if (selectedBook && (selectedBook.id === book.id || selectedBook.slug === book.slug)) {
-      setSelectedBook(prev => ({ ...prev, downloadCount: (prev.downloadCount || 0) + 1 }));
-    }
-
-    // Trigger file download cleanly via hidden anchor
-    const link = document.createElement('a');
-    link.href = `/api/ebooks/${encodeURIComponent(targetId)}/download`;
-    const safeFilename = (book.title || 'RatuFresh-Edition')
-      .replace(/[^a-zA-Z0-9\s-]/g, '')
-      .trim()
-      .replace(/\s+/g, '-') + '.pdf';
-    link.setAttribute('download', safeFilename);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-
-    showToast(`Downloading "${book.title}" PDF (Free Edition)...`);
-
-    try {
-      confetti({
-        particleCount: 55,
-        spread: 65,
-        origin: { y: 0.72 },
-        colors: ['#0F172A', '#B45309', '#059669', '#FDE68A']
-      });
-    } catch {}
+    setSelectedBook(null);
+    setReaderBook(null);
+    setOtpModalBook(book);
   };
 
-  // Start Download (Directly triggers download + optionally shows polite email capture sheet)
-  const requestFreeDownload = (book) => {
-    triggerPdfDownload(book);
-    setDownloadPromptBook(book);
-  };
-
-  const subscribeEmail = async ({ email, name = '', bookTitle = '', source = 'newsletter' }) => {
-    const res = await fetch('/api/subscribers', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, name, bookTitle, source })
-    });
-    const data = await res.json();
-    if (!res.ok || !data.success) {
-      throw new Error(data.message || 'Unable to subscribe right now.');
-    }
-    showToast(data.message || 'Subscribed to new free editions!');
-    return data;
-  };
-
-  // Admin Authentication
   const loginAdmin = async (email, password) => {
     const res = await fetch('/api/auth/login', {
       method: 'POST',
@@ -262,8 +250,8 @@ export const EbookProvider = ({ children }) => {
     }
     setAdminUser(data.user);
     fetchEbooks(true);
-    fetchSubscribers();
-    showToast('Welcome to RatuFresh Press Studio');
+    fetchAdminAnalytics();
+    showToast('Signed in to Admin Control Panel');
     return data.user;
   };
 
@@ -272,20 +260,15 @@ export const EbookProvider = ({ children }) => {
       await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
     } catch {}
     setAdminUser(null);
-    showToast('Signed out from Creator Studio', 'info');
+    showToast('Logged out', 'info');
   };
-
-  // Total global downloads across library
-  const totalDownloadsCount = useMemo(() => {
-    return ebooks.reduce((sum, b) => sum + (b.downloadCount || 0), 0);
-  }, [ebooks]);
 
   return (
     <EbookContext.Provider
       value={{
+        currentRoute,
+        navigateTo,
         isAdminMode,
-        navigateHome,
-        navigateAdmin,
         ebooks,
         setEbooks,
         filteredEbooks,
@@ -296,28 +279,22 @@ export const EbookProvider = ({ children }) => {
         setSelectedCategory,
         searchTerm,
         setSearchTerm,
-        sortBy,
-        setSortBy,
+        siteConfig,
+        setSiteConfig,
+        attribution,
+        otpModalBook,
+        setOtpModalBook,
+        openDownloadGate,
         selectedBook,
         setSelectedBook,
         readerBook,
         setReaderBook,
-        downloadPromptBook,
-        setDownloadPromptBook,
-        isShelfOpen,
-        setIsShelfOpen,
-        savedBooks,
-        toggleSaveBook,
-        isBookSaved,
-        triggerPdfDownload,
-        requestFreeDownload,
-        subscribeEmail,
         adminUser,
         loginAdmin,
         logoutAdmin,
-        subscribers,
-        fetchSubscribers,
-        totalDownloadsCount,
+        downloadLogs,
+        trafficStats,
+        fetchAdminAnalytics,
         toast,
         showToast
       }}
