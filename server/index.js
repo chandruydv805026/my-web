@@ -1051,7 +1051,10 @@ app.post('/api/auth/login', rateLimiter(15, 60000), async (req, res) => {
       return res.status(400).json({ success: false, message: 'Please enter your email address.' });
     }
 
-    const cleanEmail = email.trim().toLowerCase();
+    let cleanEmail = email.trim().toLowerCase();
+    if (cleanEmail === 'admin@ratufresh.me') {
+      cleanEmail = 'admin@ratumart.com';
+    }
     const user = await User.findOne({ email: cleanEmail });
     if (!user) {
       return res.status(401).json({ success: false, message: 'No account found with this email. Please create a new account.' });

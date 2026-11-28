@@ -69,7 +69,7 @@ We call this the Craftsmanship Dividend. Over months and years, quality becomes 
         comment: "Crisp writing without filler pages. Reads like an essay collection from Stripe Press."
       }
     ],
-    downloadCount: 14820,
+    downloadCount: 0,
     featured: true,
     published: true
   },
@@ -126,7 +126,7 @@ Break monumental tasks into three small deterministic steps: extract, verify, an
         comment: "Cleanest practical breakdown of context engineering I've read this year."
       }
     ],
-    downloadCount: 11340,
+    downloadCount: 0,
     featured: false,
     published: true
   },
@@ -183,7 +183,7 @@ Pick one high-leverage problem before going to sleep. Leave your workspace open 
         comment: "Implemented the 90-minute block rule last Monday. Finished a research draft in 3 days instead of 3 weeks."
       }
     ],
-    downloadCount: 9610,
+    downloadCount: 0,
     featured: false,
     published: true
   },
@@ -240,7 +240,7 @@ Automate sensible diversification into low-cost broad assets, keep enough liquid
         comment: "Zero hype, pure wisdom. Should be required reading for every 20-something starting their career."
       }
     ],
-    downloadCount: 10490,
+    downloadCount: 0,
     featured: false,
     published: true
   },
@@ -295,7 +295,7 @@ Great design feels effortless precisely because dozens of unnecessary elements w
         comment: "Beautifully explained. Immediately improved my product landing page layout after reading Chapter 1."
       }
     ],
-    downloadCount: 7230,
+    downloadCount: 0,
     featured: false,
     published: true
   },
@@ -350,7 +350,7 @@ Reclaim just twenty minutes before opening your phone. Step outside into natural
         comment: "Short, refreshing, zero toxic hustle jargon. I finished it over coffee in one sitting."
       }
     ],
-    downloadCount: 8950,
+    downloadCount: 0,
     featured: false,
     published: true
   }

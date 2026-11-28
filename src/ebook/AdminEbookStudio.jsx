@@ -3,12 +3,10 @@ import {
   ArrowLeft,
   BarChart3,
   BookOpen,
-  Check,
+  CheckCircle2,
   Copy,
-  Download,
   Edit3,
   FileSpreadsheet,
-  FileText,
   Globe,
   Image as ImageIcon,
   Lock,
@@ -16,41 +14,26 @@ import {
   Mail,
   Plus,
   Settings,
-  ShieldCheck,
-  Sparkles,
+  Star,
   Trash2,
   Upload,
   X
 } from 'lucide-react';
 import { useEbooks } from '../context/EbookContext';
 import { EBOOK_CATEGORIES } from '../data/ebooksFallback';
-import Book3DCover from './Book3DCover';
-
-const ACCENT_SWATCHES = [
-  { name: 'Obsidian', hex: '#0F172A' },
-  { name: 'Midnight Navy', hex: '#1E3A5F' },
-  { name: 'Botanical Forest', hex: '#14532D' },
-  { name: 'Cognac Amber', hex: '#78350F' },
-  { name: 'Editorial Plum', hex: '#4C1D95' },
-  { name: 'Oxblood Crimson', hex: '#7F1D1D' }
-];
 
 const EMPTY_FORM = {
   title: '',
   subtitle: '',
-  author: 'RatuFresh Editorial',
+  author: '',
   category: 'Business & Strategy',
-  coverImage: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=900&auto=format&fit=crop&q=85',
-  accentColor: '#0F172A',
+  coverImage: '',
   pdfUrl: '',
   description: '',
-  keyTakeawaysText: '',
-  chapter1Title: 'Chapter 1: Overview & Guide',
-  chapter1Content: '',
-  pageCount: 64,
-  fileSize: '2.2 MB',
+  pageCount: 50,
+  fileSize: '',
   featured: false,
-  hideOverlayText: false
+  hideOverlayText: true
 };
 
 const UTM_LINKS = [
@@ -77,13 +60,12 @@ export default function AdminEbookStudio() {
     showToast
   } = useEbooks();
 
-  // Login State
-  const [email, setEmail] = useState('admin@ratumart.com');
+  // Clean Password-First Admin Login
   const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
 
-  // Dashboard Tabs
+  // Dashboard UI State
   const [activeTab, setActiveTab] = useState('books'); // 'books' | 'emails' | 'traffic' | 'settings'
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -92,7 +74,7 @@ export default function AdminEbookStudio() {
   const [uploadingPdf, setUploadingPdf] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // Settings form state
+  // Settings State
   const [configForm, setConfigForm] = useState({
     downloadRule: 'multi',
     dailyOtpLimit: 8,
@@ -116,9 +98,9 @@ export default function AdminEbookStudio() {
     setAuthError('');
     setLoggingIn(true);
     try {
-      await loginAdmin(email, password);
+      await loginAdmin('admin@ratufresh.me', password);
     } catch (err) {
-      setAuthError(err.message || 'Invalid credentials');
+      setAuthError(err.message || 'Incorrect password. Please try again.');
     } finally {
       setLoggingIn(false);
     }
@@ -127,28 +109,23 @@ export default function AdminEbookStudio() {
   if (!adminUser) {
     return (
       <div className="min-h-screen bg-[#FAF8F5] flex flex-col justify-center items-center p-4">
-        <div className="w-full max-w-md bg-white rounded-3xl shadow-xl border border-stone-200 p-8 space-y-6">
-          <div className="flex items-center justify-between">
-            <button
-              onClick={() => navigateTo('/')}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-500 hover:text-[#0F172A] cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" /> Back to Library
-            </button>
-            <span className="font-mono-meta text-[10px] uppercase tracking-widest text-amber-800 font-bold">
-              Admin Panel
-            </span>
-          </div>
+        <div className="w-full max-w-sm bg-white rounded-2xl shadow-lg border border-stone-200 p-7 space-y-6">
+          <button
+            onClick={() => navigateTo('/')}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-500 hover:text-slate-900 cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> Back to Website
+          </button>
 
           <div className="space-y-1.5">
-            <div className="w-11 h-11 rounded-2xl bg-[#0F172A] text-amber-300 flex items-center justify-center mb-3">
+            <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center mb-3">
               <Lock className="w-5 h-5" />
             </div>
-            <h1 className="font-serif-editorial text-3xl font-semibold text-[#0F172A]">
-              RatuFresh Admin Panel
+            <h1 className="text-xl font-bold text-slate-900">
+              Admin Login
             </h1>
             <p className="text-xs text-stone-500">
-              Sign in to manage eBooks, view verified emails, export CSV logs, and check traffic analytics.
+              Enter your admin password to manage eBooks, emails, and traffic stats.
             </p>
           </div>
 
@@ -160,32 +137,23 @@ export default function AdminEbookStudio() {
 
           <form onSubmit={handleLoginSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Admin Email</label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[#0F172A]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Password</label>
               <input
                 type="password"
                 required
+                autoFocus
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter admin password"
-                className="w-full px-4 py-2.5 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[#0F172A]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-slate-900"
               />
             </div>
             <button
               type="submit"
               disabled={loggingIn}
-              className="w-full py-3 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-sm font-semibold transition shadow-md cursor-pointer disabled:opacity-60"
+              className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition cursor-pointer disabled:opacity-60"
             >
-              {loggingIn ? 'Signing In...' : 'Open Admin Dashboard'}
+              {loggingIn ? 'Signing in...' : 'Sign In'}
             </button>
           </form>
         </div>
@@ -204,24 +172,16 @@ export default function AdminEbookStudio() {
 
   const openEditModal = (book) => {
     setEditingId(book.id || book._id);
-    const firstChap =
-      Array.isArray(book.chapters) && book.chapters[0]
-        ? book.chapters[0]
-        : { title: 'Chapter 1: Overview', content: '' };
     setForm({
       title: book.title || '',
       subtitle: book.subtitle || '',
-      author: book.author || 'RatuFresh Editorial',
+      author: book.author || '',
       category: book.category || 'Business & Strategy',
       coverImage: book.coverImage || '',
-      accentColor: book.accentColor || '#0F172A',
       pdfUrl: book.pdfUrl || '',
       description: book.description || '',
-      keyTakeawaysText: Array.isArray(book.keyTakeaways) ? book.keyTakeaways.join('\n') : '',
-      chapter1Title: firstChap.title || 'Chapter 1: Overview',
-      chapter1Content: firstChap.content || '',
-      pageCount: book.pageCount || 64,
-      fileSize: book.fileSize || '2.2 MB',
+      pageCount: book.pageCount || 50,
+      fileSize: book.fileSize || '',
       featured: Boolean(book.featured),
       hideOverlayText: Boolean(book.hideOverlayText)
     });
@@ -243,7 +203,7 @@ export default function AdminEbookStudio() {
       const data = await res.json();
       if (data.success && data.url) {
         setForm((prev) => ({ ...prev, coverImage: data.url }));
-        showToast('Cover photo uploaded!');
+        showToast('Cover image uploaded!');
       } else {
         showToast(data.message || 'Upload failed', 'info');
       }
@@ -259,7 +219,7 @@ export default function AdminEbookStudio() {
     if (!file) return;
     if (file.size > 10 * 1024 * 1024) {
       const mb = (file.size / (1024 * 1024)).toFixed(1);
-      showToast(`File is ${mb} MB. Max 10 MB allowed per PDF — compress with ilovepdf.com first.`, 'info');
+      showToast(`File is ${mb} MB. Max 10 MB allowed per PDF — compress it first.`, 'info');
       return;
     }
     setUploadingPdf(true);
@@ -274,7 +234,7 @@ export default function AdminEbookStudio() {
       const data = await res.json();
       if (data.success && data.url) {
         setForm((prev) => ({ ...prev, pdfUrl: data.url, fileSize: data.fileSize || prev.fileSize }));
-        showToast(`PDF saved to Cloudinary (${data.fileSize})!`);
+        showToast(`PDF uploaded (${data.fileSize})!`);
       } else {
         showToast(data.message || 'PDF upload failed', 'info');
       }
@@ -293,21 +253,15 @@ export default function AdminEbookStudio() {
     const payload = {
       title: form.title.trim(),
       subtitle: form.subtitle.trim(),
-      author: form.author.trim() || 'RatuFresh Editorial',
+      author: form.author.trim() || 'RatuFresh',
       category: form.category,
-      coverImage: form.coverImage,
-      accentColor: form.accentColor,
+      coverImage:
+        form.coverImage ||
+        'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=900&auto=format&fit=crop&q=85',
       pdfUrl: form.pdfUrl.trim(),
-      description: form.description.trim(),
-      keyTakeaways: form.keyTakeawaysText
-        .split('\n')
-        .map((s) => s.trim())
-        .filter(Boolean),
-      chapters: form.chapter1Content.trim()
-        ? [{ title: form.chapter1Title.trim() || 'Chapter 1', content: form.chapter1Content.trim() }]
-        : [],
-      pageCount: Number(form.pageCount) || 64,
-      fileSize: form.fileSize || '2.2 MB',
+      description: form.description.trim() || form.subtitle.trim(),
+      pageCount: Number(form.pageCount) || 50,
+      fileSize: form.fileSize || '2.0 MB',
       featured: Boolean(form.featured),
       hideOverlayText: Boolean(form.hideOverlayText),
       isFree: true,
@@ -349,14 +303,14 @@ export default function AdminEbookStudio() {
         body: JSON.stringify({ featured: true })
       });
       await fetchEbooks(true);
-      showToast(`"${book.title}" is now Featured!`);
+      showToast(`"${book.title}" set as Featured!`);
     } catch {}
   };
 
   const handleDeleteBook = async (book) => {
     const id = book.id || book._id;
     if (!id || String(id).startsWith('seed-')) return;
-    if (!window.confirm(`Delete "${book.title}"?`)) return;
+    if (!window.confirm(`Delete "${book.title}" permanently?`)) return;
     try {
       await fetch(`/api/ebooks/${id}`, { method: 'DELETE', credentials: 'include' });
       await fetchEbooks(true);
@@ -376,90 +330,84 @@ export default function AdminEbookStudio() {
       const data = await res.json();
       if (data.success) {
         setSiteConfig(data.config);
-        showToast('Rules & Tracking Settings saved!');
+        showToast('Settings saved!');
       }
     } catch {
-      showToast('Failed to update settings', 'info');
+      showToast('Failed to save settings', 'info');
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] text-slate-900">
-      {/* Admin Header */}
-      <header className="bg-[#0F172A] text-white sticky top-0 z-30 border-b border-slate-800">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      {/* Clean Simple White Top Header */}
+      <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
-            <BookOpen className="w-5 h-5 text-amber-300" />
-            <h1 className="font-serif-editorial text-lg sm:text-xl font-semibold">
-              RatuFresh <span className="text-amber-300 font-normal italic">Admin Control</span>
-            </h1>
+            <div className="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center">
+              <BookOpen className="w-4 h-4" />
+            </div>
+            <span className="font-bold text-base sm:text-lg text-slate-900">
+              RatuFresh Admin
+            </span>
           </div>
 
           <div className="flex items-center gap-2.5">
             <button
               onClick={() => navigateTo('/')}
-              className="px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              className="px-3.5 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-xs font-semibold text-slate-700 flex items-center gap-1.5 cursor-pointer"
             >
               <Globe className="w-3.5 h-3.5" />
-              <span>Live Site</span>
+              <span>View Website</span>
             </button>
             <button
               onClick={logoutAdmin}
-              className="px-3.5 py-1.5 rounded-full bg-red-500/20 hover:bg-red-500/30 text-red-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              className="px-3.5 py-1.5 rounded-lg bg-slate-100 hover:bg-red-50 hover:text-red-700 text-xs font-semibold text-slate-700 flex items-center gap-1.5 cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>Logout</span>
+              <span>Log Out</span>
             </button>
           </div>
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-7 space-y-6">
         
-        {/* 4 Overview Stats Cards */}
+        {/* Clean Stats Row */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-2xs">
-            <span className="font-mono-meta text-[10px] uppercase tracking-wider text-stone-400">
-              Published eBooks
-            </span>
-            <div className="font-serif-editorial text-3xl sm:text-4xl font-bold text-[#0F172A] mt-1">
+          <div className="bg-white p-5 rounded-xl border border-slate-200">
+            <span className="text-xs font-medium text-slate-500">Total eBooks</span>
+            <div className="text-2xl sm:text-3xl font-bold text-slate-900 mt-1">
               {ebooks.length}
             </div>
           </div>
-          <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-2xs">
-            <span className="font-mono-meta text-[10px] uppercase tracking-wider text-stone-400">
-              Total Book Downloads
-            </span>
-            <div className="font-serif-editorial text-3xl sm:text-4xl font-bold text-emerald-700 mt-1">
-              {totalBookDownloads.toLocaleString('en-US')}
+          <div className="bg-white p-5 rounded-xl border border-slate-200">
+            <span className="text-xs font-medium text-slate-500">Total Downloads</span>
+            <div className="text-2xl sm:text-3xl font-bold text-emerald-700 mt-1">
+              {totalBookDownloads.toLocaleString()}
             </div>
           </div>
-          <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-2xs">
-            <span className="font-mono-meta text-[10px] uppercase tracking-wider text-stone-400">
-              Verified Emails
-            </span>
-            <div className="font-serif-editorial text-3xl sm:text-4xl font-bold text-amber-700 mt-1">
+          <div className="bg-white p-5 rounded-xl border border-slate-200">
+            <span className="text-xs font-medium text-slate-500">Verified Emails</span>
+            <div className="text-2xl sm:text-3xl font-bold text-blue-700 mt-1">
               {uniqueEmailsCount}
             </div>
           </div>
-          <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-2xs">
-            <span className="font-mono-meta text-[10px] uppercase tracking-wider text-stone-400">
-              Tracked Visits
-            </span>
-            <div className="font-serif-editorial text-3xl sm:text-4xl font-bold text-indigo-700 mt-1">
-              {(trafficStats?.totalVisits || 0).toLocaleString('en-US')}
+          <div className="bg-white p-5 rounded-xl border border-slate-200">
+            <span className="text-xs font-medium text-slate-500">Site Visitors</span>
+            <div className="text-2xl sm:text-3xl font-bold text-slate-900 mt-1">
+              {(trafficStats?.totalVisits || 0).toLocaleString()}
             </div>
           </div>
         </div>
 
-        {/* Navigation Tabs & Add Button */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-stone-200 pb-4">
+        {/* Clean Tabs & Add eBook Button */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-4">
           <div className="flex flex-wrap items-center gap-2">
             {[
-              { id: 'books', label: `eBooks (${ebooks.length})`, icon: BookOpen },
-              { id: 'emails', label: `Verified Emails (${downloadLogs.length})`, icon: Mail },
-              { id: 'traffic', label: 'Traffic Sources (UTM)', icon: BarChart3 },
-              { id: 'settings', label: 'Rules & Analytics', icon: Settings }
+              { id: 'books', label: 'My eBooks', icon: BookOpen },
+              { id: 'emails', label: 'Email List', icon: Mail },
+              { id: 'traffic', label: 'Traffic Stats', icon: BarChart3 },
+              { id: 'settings', label: 'Settings', icon: Settings }
             ].map((tab) => {
               const Icon = tab.icon;
               return (
@@ -469,10 +417,10 @@ export default function AdminEbookStudio() {
                     setActiveTab(tab.id);
                     if (tab.id !== 'books') fetchAdminAnalytics();
                   }}
-                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
                     activeTab === tab.id
-                      ? 'bg-[#0F172A] text-white'
-                      : 'bg-white text-stone-600 border border-stone-200 hover:border-stone-400'
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" />
@@ -484,125 +432,131 @@ export default function AdminEbookStudio() {
 
           <button
             onClick={openCreateModal}
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-sm cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>Add New eBook</span>
           </button>
         </div>
 
-        {/* TAB 1: EBOOKS & DOWNLOAD COUNTS */}
+        {/* TAB 1: CLEAN EBOOKS LIST */}
         {activeTab === 'books' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {ebooks.map((book) => (
-              <div
-                key={book.id || book.slug}
-                className="bg-white p-5 rounded-2xl border border-stone-200 flex gap-5 items-center shadow-2xs"
-              >
-                <Book3DCover book={book} size="thumb" />
-
-                <div className="flex-1 min-w-0 space-y-1.5">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-mono-meta text-[10px] uppercase tracking-wider text-amber-800 font-semibold">
-                      {book.category}
-                    </span>
-                    {book.featured && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#0F172A] text-amber-300 font-mono-meta text-[9px] uppercase">
-                        <Sparkles className="w-2.5 h-2.5" /> Featured
-                      </span>
-                    )}
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 font-mono-meta text-[9px] uppercase border border-emerald-200">
-                      <ShieldCheck className="w-2.5 h-2.5" />
-                      {book.hasCustomPdf ? 'Custom PDF Protected' : 'Auto-PDF Protected'}
-                    </span>
-                  </div>
-
-                  <h3 className="font-serif-editorial text-xl font-semibold text-[#0F172A] truncate">
-                    {book.title}
-                  </h3>
-
-                  <div className="font-mono-meta text-[11px] text-stone-500">
-                    Downloads: <strong className="text-slate-900">{(book.downloadCount || 0).toLocaleString()}</strong> &bull; {book.pageCount}p
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 pt-2">
-                    {!book.featured && (
-                      <button
-                        onClick={() => handleToggleFeatured(book)}
-                        className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-[11px] font-semibold cursor-pointer"
-                      >
-                        Set Featured
-                      </button>
-                    )}
-                    <button
-                      onClick={() => openEditModal(book)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-slate-800 text-[11px] font-semibold cursor-pointer"
-                    >
-                      <Edit3 className="w-3 h-3" /> Edit
-                    </button>
-                    <button
-                      onClick={() => handleDeleteBook(book)}
-                      className="ml-auto p-1.5 rounded-lg text-stone-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
-                      title="Delete eBook"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
+          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+            {ebooks.length === 0 ? (
+              <div className="p-12 text-center text-sm text-slate-500">
+                No eBooks yet. Click &ldquo;Add New eBook&rdquo; to upload your first PDF.
               </div>
-            ))}
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {ebooks.map((book) => (
+                  <div
+                    key={book.id || book.slug}
+                    className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-slate-50/70 transition"
+                  >
+                    <div className="flex items-center gap-4 min-w-0">
+                      <img
+                        src={book.coverImage || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=200'}
+                        alt={book.title}
+                        className="w-12 h-16 rounded-lg object-cover border border-slate-200 flex-shrink-0"
+                      />
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-[11px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded">
+                            {book.category}
+                          </span>
+                          {book.featured && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                              <Star className="w-3 h-3 fill-amber-500 text-amber-500" /> Featured
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="font-bold text-sm sm:text-base text-slate-900 truncate">
+                          {book.title}
+                        </h3>
+                        <p className="text-xs text-slate-500">
+                          {book.pageCount || 50} pages &bull; {(book.downloadCount || 0).toLocaleString()} downloads
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 flex-shrink-0">
+                      {!book.featured && (
+                        <button
+                          onClick={() => handleToggleFeatured(book)}
+                          className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-amber-50 hover:border-amber-200 text-xs font-semibold text-slate-700 cursor-pointer"
+                        >
+                          Make Featured
+                        </button>
+                      )}
+                      <button
+                        onClick={() => openEditModal(book)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold cursor-pointer"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" /> Edit
+                      </button>
+                      <button
+                        onClick={() => handleDeleteBook(book)}
+                        className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                        title="Delete eBook"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
-        {/* TAB 2: VERIFIED EMAILS LOG + 1-CLICK CSV EXPORT */}
+        {/* TAB 2: VERIFIED EMAIL LIST + CSV EXPORT */}
         {activeTab === 'emails' && (
-          <div className="bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-2xs">
-            <div className="p-5 border-b border-stone-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+            <div className="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h3 className="font-semibold text-sm text-[#0F172A] flex items-center gap-2">
-                  <Mail className="w-4 h-4 text-emerald-700" />
-                  <span>Verified Email Downloads Log</span>
+                <h3 className="font-bold text-sm text-slate-900">
+                  Verified Email Downloads ({downloadLogs.length})
                 </h3>
-                <p className="text-xs text-stone-500 mt-0.5">
-                  Every row below passed disposable-email blocking &amp; 4-digit OTP verification.
+                <p className="text-xs text-slate-500 mt-0.5">
+                  All real email addresses verified with 4-digit OTP.
                 </p>
               </div>
 
               <a
                 href="/api/download-logs/export"
-                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
               >
                 <FileSpreadsheet className="w-4 h-4" />
-                <span>1-Click CSV / Excel Export</span>
+                <span>Export CSV / Excel</span>
               </a>
             </div>
 
             {downloadLogs.length === 0 ? (
-              <div className="p-12 text-center text-sm text-stone-500">
-                No verified downloads logged yet. When visitors verify OTP and download an eBook, their Email, Book Name, Traffic Source, and Date/Time appear here.
+              <div className="p-12 text-center text-sm text-slate-500">
+                No verified downloads yet. When visitors enter their email &amp; OTP to download a PDF, their details will show up here.
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-stone-50 border-b border-stone-200 font-mono-meta uppercase text-stone-500 text-[10px]">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase text-[11px]">
                     <tr>
-                      <th className="py-3 px-4">Verified Email ID</th>
-                      <th className="py-3 px-4">Downloaded Book</th>
-                      <th className="py-3 px-4">Source</th>
+                      <th className="py-3 px-4">Email</th>
+                      <th className="py-3 px-4">Downloaded eBook</th>
+                      <th className="py-3 px-4">Traffic Source</th>
                       <th className="py-3 px-4">Date &amp; Time</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-stone-100">
+                  <tbody className="divide-y divide-slate-100">
                     {downloadLogs.map((log) => (
-                      <tr key={log.id || log._id} className="hover:bg-stone-50/70">
+                      <tr key={log.id || log._id} className="hover:bg-slate-50">
                         <td className="py-3 px-4 font-semibold text-slate-900">{log.email}</td>
-                        <td className="py-3 px-4 text-stone-700">{log.bookTitle}</td>
+                        <td className="py-3 px-4 text-slate-700">{log.bookTitle}</td>
                         <td className="py-3 px-4">
-                          <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-mono-meta text-[10px] font-semibold">
+                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-medium">
                             {log.trafficSource || 'Direct'}
                           </span>
                         </td>
-                        <td className="py-3 px-4 font-mono-meta text-stone-500">
+                        <td className="py-3 px-4 text-slate-500">
                           {log.createdAt ? new Date(log.createdAt).toLocaleString() : 'Recent'}
                         </td>
                       </tr>
@@ -614,43 +568,40 @@ export default function AdminEbookStudio() {
           </div>
         )}
 
-        {/* TAB 3: TRAFFIC SOURCE ANALYTICS & UTM LINKS */}
+        {/* TAB 3: TRAFFIC SOURCES */}
         {activeTab === 'traffic' && (
           <div className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              
-              {/* Visits by Channel */}
-              <div className="bg-white p-6 rounded-2xl border border-stone-200 space-y-4">
-                <h3 className="font-semibold text-sm text-[#0F172A]">
-                  Visitor Traffic by Channel ({trafficStats?.totalVisits || 0} Total Visits)
+              <div className="bg-white p-6 rounded-xl border border-slate-200 space-y-4">
+                <h3 className="font-bold text-sm text-slate-900">
+                  Visits by Platform ({trafficStats?.totalVisits || 0} Total)
                 </h3>
                 {(!trafficStats?.visitsBySource || trafficStats.visitsBySource.length === 0) ? (
-                  <p className="text-xs text-stone-500">No tracked visits recorded yet.</p>
+                  <p className="text-xs text-slate-500">No tracked visits recorded yet.</p>
                 ) : (
-                  <div className="space-y-2.5">
+                  <div className="space-y-2">
                     {trafficStats.visitsBySource.map((v) => (
-                      <div key={v.source} className="flex items-center justify-between text-xs p-2.5 rounded-xl bg-[#FAF8F5] border border-stone-100">
+                      <div key={v.source} className="flex items-center justify-between text-xs p-2.5 rounded-lg bg-slate-50 border border-slate-100">
                         <span className="font-semibold text-slate-800">{v.source}</span>
-                        <span className="font-mono-meta font-bold text-[#0F172A]">{v.count} visits</span>
+                        <span className="font-bold text-slate-900">{v.count} visits</span>
                       </div>
                     ))}
                   </div>
                 )}
               </div>
 
-              {/* Downloads by Channel */}
-              <div className="bg-white p-6 rounded-2xl border border-stone-200 space-y-4">
-                <h3 className="font-semibold text-sm text-[#0F172A]">
-                  Verified PDF Downloads by Source ({trafficStats?.totalVerifiedDownloads || 0} Total)
+              <div className="bg-white p-6 rounded-xl border border-slate-200 space-y-4">
+                <h3 className="font-bold text-sm text-slate-900">
+                  Downloads by Platform ({trafficStats?.totalVerifiedDownloads || 0} Total)
                 </h3>
                 {(!trafficStats?.downloadsBySource || trafficStats.downloadsBySource.length === 0) ? (
-                  <p className="text-xs text-stone-500">No verified conversions recorded yet.</p>
+                  <p className="text-xs text-slate-500">No verified downloads yet.</p>
                 ) : (
-                  <div className="space-y-2.5">
+                  <div className="space-y-2">
                     {trafficStats.downloadsBySource.map((d) => (
-                      <div key={d.source} className="flex items-center justify-between text-xs p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-100">
+                      <div key={d.source} className="flex items-center justify-between text-xs p-2.5 rounded-lg bg-emerald-50 border border-emerald-100">
                         <span className="font-semibold text-emerald-950">{d.source}</span>
-                        <span className="font-mono-meta font-bold text-emerald-800">{d.count} downloads</span>
+                        <span className="font-bold text-emerald-700">{d.count} downloads</span>
                       </div>
                     ))}
                   </div>
@@ -658,29 +609,24 @@ export default function AdminEbookStudio() {
               </div>
             </div>
 
-            {/* Ready-to-Use UTM Social Links */}
-            <div className="bg-white p-6 rounded-2xl border border-stone-200 space-y-4">
-              <div>
-                <h3 className="font-semibold text-sm text-[#0F172A]">
-                  Your Ready-to-Share UTM Tracking Links
-                </h3>
-                <p className="text-xs text-stone-500 mt-0.5">
-                  Paste these links in your Pinterest Pins, Instagram Bio/Reels, X Bio, Threads, and YouTube descriptions to track exact clicks &amp; downloads automatically.
-                </p>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="bg-white p-6 rounded-xl border border-slate-200 space-y-3">
+              <h3 className="font-bold text-sm text-slate-900">Tracking Links for Social Media</h3>
+              <p className="text-xs text-slate-500">
+                Use these links in your Pinterest, Reels, X, Threads, and YouTube bio to track visitors automatically.
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
                 {UTM_LINKS.map((item) => (
-                  <div key={item.label} className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#FAF8F5] border border-stone-200 text-xs">
+                  <div key={item.label} className="flex items-center justify-between gap-3 p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs">
                     <div className="min-w-0">
                       <strong className="block text-slate-900">{item.label}</strong>
-                      <span className="font-mono-meta text-[11px] text-stone-500 truncate block">{item.url}</span>
+                      <span className="text-[11px] text-slate-500 truncate block">{item.url}</span>
                     </div>
                     <button
                       onClick={() => {
                         navigator.clipboard.writeText(item.url);
-                        showToast(`Copied ${item.label} tracking URL!`);
+                        showToast(`Copied ${item.label} link!`);
                       }}
-                      className="px-3 py-1.5 rounded-lg bg-white border border-stone-300 hover:border-[#0F172A] text-xs font-semibold flex items-center gap-1 cursor-pointer flex-shrink-0"
+                      className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-semibold flex items-center gap-1 cursor-pointer flex-shrink-0"
                     >
                       <Copy className="w-3 h-3" /> Copy
                     </button>
@@ -691,25 +637,15 @@ export default function AdminEbookStudio() {
           </div>
         )}
 
-        {/* TAB 4: EMAIL DOWNLOAD RULE & GOOGLE ANALYTICS */}
+        {/* TAB 4: CLEAN SETTINGS */}
         {activeTab === 'settings' && (
-          <form onSubmit={handleSaveConfig} className="max-w-2xl bg-white p-6 sm:p-8 rounded-2xl border border-stone-200 space-y-6 shadow-2xs">
-            <div className="space-y-1">
-              <h3 className="font-serif-editorial text-2xl font-semibold text-[#0F172A]">
-                Security Rules &amp; Google Analytics
-              </h3>
-              <p className="text-xs text-stone-500">
-                Choose how verified emails work and connect Google Analytics 4.
-              </p>
-            </div>
+          <form onSubmit={handleSaveConfig} className="max-w-xl bg-white p-6 rounded-xl border border-slate-200 space-y-5">
+            <h3 className="font-bold text-base text-slate-900">Download Rules &amp; Analytics</h3>
 
-            {/* Option A vs Option B Selector */}
-            <div className="space-y-3">
-              <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider">
-                Email Download Rule
-              </label>
+            <div className="space-y-2.5">
+              <label className="block text-xs font-semibold text-slate-700">Email Download Rule</label>
 
-              <label className={`flex items-start gap-3 p-4 rounded-2xl border cursor-pointer transition ${configForm.downloadRule === 'multi' ? 'border-emerald-600 bg-emerald-50/40' : 'border-stone-200'}`}>
+              <label className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer ${configForm.downloadRule === 'multi' ? 'border-emerald-600 bg-emerald-50/40' : 'border-slate-200'}`}>
                 <input
                   type="radio"
                   name="downloadRule"
@@ -718,17 +654,13 @@ export default function AdminEbookStudio() {
                   onChange={() => setConfigForm({ ...configForm, downloadRule: 'multi' })}
                   className="mt-1"
                 />
-                <div className="text-xs space-y-1">
-                  <strong className="text-slate-900 block">
-                    Option B (Recommended): Allow multiple free eBooks per verified email
-                  </strong>
-                  <span className="text-stone-600 block">
-                    One verified real email can download different free eBooks (each logged cleanly with daily OTP rate limits).
-                  </span>
+                <div className="text-xs space-y-0.5">
+                  <strong className="text-slate-900 block">Allow Multiple eBooks per Email (Recommended)</strong>
+                  <span className="text-slate-500 block">One verified email can download different free eBooks (within daily OTP limit).</span>
                 </div>
               </label>
 
-              <label className={`flex items-start gap-3 p-4 rounded-2xl border cursor-pointer transition ${configForm.downloadRule === 'strict' ? 'border-amber-600 bg-amber-50/40' : 'border-stone-200'}`}>
+              <label className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer ${configForm.downloadRule === 'strict' ? 'border-amber-600 bg-amber-50/40' : 'border-slate-200'}`}>
                 <input
                   type="radio"
                   name="downloadRule"
@@ -737,260 +669,226 @@ export default function AdminEbookStudio() {
                   onChange={() => setConfigForm({ ...configForm, downloadRule: 'strict' })}
                   className="mt-1"
                 />
-                <div className="text-xs space-y-1">
-                  <strong className="text-slate-900 block">
-                    Option A (Strict): Only 1 free eBook allowed per email address
-                  </strong>
-                  <span className="text-stone-600 block">
-                    Once an email downloads 1 free eBook, attempting another asks them to enter a new email address.
-                  </span>
+                <div className="text-xs space-y-0.5">
+                  <strong className="text-slate-900 block">Strict Mode: 1 eBook per Email Only</strong>
+                  <span className="text-slate-500 block">Each email can download only 1 free eBook total.</span>
                 </div>
               </label>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Daily OTP Limit Per Email</label>
+                <label className="block font-semibold text-slate-700 mb-1">Daily OTP Limit per Email</label>
                 <input
                   type="number"
                   min={1}
                   max={50}
                   value={configForm.dailyOtpLimit}
                   onChange={(e) => setConfigForm({ ...configForm, dailyOtpLimit: Number(e.target.value) })}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
                 />
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Public Contact Email</label>
+                <label className="block font-semibold text-slate-700 mb-1">Contact Email</label>
                 <input
                   type="email"
                   value={configForm.contactEmail}
                   onChange={(e) => setConfigForm({ ...configForm, contactEmail: e.target.value })}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
                 />
               </div>
 
               <div className="sm:col-span-2">
-                <label className="block font-bold text-slate-700 mb-1">
-                  Google Analytics 4 Measurement ID (Optional)
-                </label>
+                <label className="block font-semibold text-slate-700 mb-1">Google Analytics ID (Optional)</label>
                 <input
                   type="text"
                   value={configForm.gaMeasurementId}
                   onChange={(e) => setConfigForm({ ...configForm, gaMeasurementId: e.target.value })}
                   placeholder="G-XXXXXXXXXX"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 font-mono-meta"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
                 />
-                <span className="text-[11px] text-stone-400 mt-1 block">
-                  Paste your GA4 ID to automatically inject Google Analytics across ratufresh.me.
-                </span>
               </div>
             </div>
 
             <button
               type="submit"
-              className="px-6 py-3 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-semibold shadow-sm cursor-pointer"
+              className="px-5 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
             >
-              Save Security &amp; Tracking Settings
+              Save Settings
             </button>
           </form>
         )}
 
       </main>
 
-      {/* ADD / EDIT EBOOK MODAL */}
+      {/* CLEAN & NORMAL ADD / EDIT EBOOK MODAL */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs overflow-y-auto flex items-center justify-center p-3 sm:p-6">
-          <div className="bg-white rounded-3xl max-w-4xl w-full max-h-[92vh] overflow-y-auto no-scrollbar border border-stone-200 shadow-2xl">
-            <div className="sticky top-0 z-20 bg-white border-b border-stone-200 px-6 py-4 flex items-center justify-between">
-              <h2 className="font-serif-editorial text-2xl font-semibold text-[#0F172A]">
-                {editingId ? 'Edit Free eBook' : 'Upload New Free eBook'}
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs overflow-y-auto flex items-center justify-center p-3 sm:p-6">
+          <div className="bg-white rounded-2xl max-w-xl w-full max-h-[92vh] overflow-y-auto border border-slate-200 shadow-2xl">
+            <div className="sticky top-0 z-10 bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
+              <h2 className="text-lg font-bold text-slate-900">
+                {editingId ? 'Edit eBook' : 'Add New Free eBook'}
               </h2>
               <button
                 onClick={() => setIsModalOpen(false)}
-                className="p-2 rounded-full hover:bg-stone-100 text-stone-600 cursor-pointer"
+                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveBook} className="grid grid-cols-1 md:grid-cols-12">
-              <div className="md:col-span-5 bg-[#FAF8F5] p-6 border-b md:border-b-0 md:border-r border-stone-200 flex flex-col items-center space-y-5">
-                <span className="font-mono-meta text-[10px] uppercase tracking-widest text-stone-400">
-                  Live 3D Mockup Preview
-                </span>
-
-                <Book3DCover
-                  book={{
-                    title: form.title || 'Your eBook Title',
-                    subtitle: form.subtitle,
-                    author: form.author || 'Author',
-                    category: form.category,
-                    coverImage: form.coverImage,
-                    accentColor: form.accentColor,
-                    pageCount: form.pageCount,
-                    hideOverlayText: form.hideOverlayText
-                  }}
-                  size="modal"
+            <form onSubmit={handleSaveBook} className="p-6 space-y-4 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Book Title *</label>
+                <input
+                  type="text"
+                  required
+                  value={form.title}
+                  onChange={(e) => setForm({ ...form, title: e.target.value })}
+                  placeholder="e.g. Digital Marketing Guide"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:border-slate-900"
                 />
-
-                <div className="w-full space-y-2 pt-2">
-                  <label className="block font-mono-meta text-[10px] uppercase tracking-wider text-stone-500">
-                    Theme Color
-                  </label>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {ACCENT_SWATCHES.map((sw) => (
-                      <button
-                        type="button"
-                        key={sw.hex}
-                        onClick={() => setForm((f) => ({ ...f, accentColor: sw.hex }))}
-                        className={`w-7 h-7 rounded-full border-2 flex items-center justify-center cursor-pointer ${
-                          form.accentColor === sw.hex ? 'border-amber-500 scale-110' : 'border-white shadow-xs'
-                        }`}
-                        style={{ backgroundColor: sw.hex }}
-                      >
-                        {form.accentColor === sw.hex && <Check className="w-3.5 h-3.5 text-white" />}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="w-full space-y-2.5">
-                  <label className="flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl bg-white border border-stone-300 hover:border-[#0F172A] text-xs font-semibold text-slate-800 cursor-pointer">
-                    <ImageIcon className="w-4 h-4 text-amber-700" />
-                    <span>{uploadingCover ? 'Uploading to Cloudinary...' : 'Upload Cover Photo (Cloudinary)'}</span>
-                    <input type="file" accept="image/*" onChange={handleCoverUpload} className="hidden" />
-                  </label>
-
-                  <label className="flex items-center gap-2 text-[11px] font-medium text-stone-600 cursor-pointer px-1">
-                    <input
-                      type="checkbox"
-                      checked={form.hideOverlayText}
-                      onChange={(e) => setForm((f) => ({ ...f, hideOverlayText: e.target.checked }))}
-                    />
-                    <span>Full Graphic Cover (hide generated text overlay)</span>
-                  </label>
-
-                  <label className="flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">
-                    <Upload className="w-4 h-4 text-emerald-400" />
-                    <span>{uploadingPdf ? 'Uploading PDF to Cloudinary...' : form.pdfUrl ? 'Replace Protected PDF' : 'Upload Protected PDF File'}</span>
-                    <input type="file" accept="application/pdf" onChange={handlePdfUpload} className="hidden" />
-                  </label>
-                  {form.pdfUrl && (
-                    <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold text-center">
-                      ✅ Protected PDF Linked ({form.fileSize || 'Ready'})
-                    </div>
-                  )}
-                  <p className="text-[11px] text-stone-500 text-center">
-                    Stored privately in Cloudinary CDN (Max 10 MB/PDF) &amp; locked behind 4-digit Email OTP.
-                  </p>
-                </div>
               </div>
 
-              <div className="md:col-span-7 p-6 space-y-4 text-xs">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="sm:col-span-2">
-                    <label className="block font-bold text-slate-700 mb-1">eBook Title *</label>
-                    <input
-                      type="text"
-                      required
-                      value={form.title}
-                      onChange={(e) => setForm({ ...form, title: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300"
-                    />
-                  </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Short Description</label>
+                <input
+                  type="text"
+                  value={form.subtitle}
+                  onChange={(e) => setForm({ ...form, subtitle: e.target.value })}
+                  placeholder="1-2 line summary shown on the book card"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:border-slate-900"
+                />
+              </div>
 
-                  <div className="sm:col-span-2">
-                    <label className="block font-bold text-slate-700 mb-1">Short Description</label>
-                    <input
-                      type="text"
-                      value={form.subtitle}
-                      onChange={(e) => setForm({ ...form, subtitle: e.target.value })}
-                      placeholder="Short 1-line hook shown on card"
-                      className="w-full px-3.5 py-2 rounded-xl border border-stone-300"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">Category Tag</label>
-                    <select
-                      value={form.category}
-                      onChange={(e) => setForm({ ...form, category: e.target.value })}
-                      className="w-full px-3.5 py-2 rounded-xl border border-stone-300 bg-white"
-                    >
-                      {EBOOK_CATEGORIES.slice(1).map((cat) => (
-                        <option key={cat} value={cat}>{cat}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">Page Count</label>
-                    <input
-                      type="number"
-                      value={form.pageCount}
-                      onChange={(e) => setForm({ ...form, pageCount: Number(e.target.value) })}
-                      className="w-full px-3.5 py-2 rounded-xl border border-stone-300"
-                    />
-                  </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Category</label>
+                  <select
+                    value={form.category}
+                    onChange={(e) => setForm({ ...form, category: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white"
+                  >
+                    {EBOOK_CATEGORIES.slice(1).map((cat) => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Full Overview</label>
-                  <textarea
-                    rows={3}
-                    value={form.description}
-                    onChange={(e) => setForm({ ...form, description: e.target.value })}
-                    className="w-full px-3.5 py-2 rounded-xl border border-stone-300"
-                  />
-                </div>
-
-                <div className="bg-stone-50 p-3.5 rounded-2xl border border-stone-200 space-y-2">
-                  <div className="flex items-center gap-1.5 font-bold text-slate-800">
-                    <FileText className="w-3.5 h-3.5 text-amber-700" />
-                    <span>Fallback Text (Used if no PDF file uploaded)</span>
-                  </div>
-                  <textarea
-                    rows={3}
-                    value={form.chapter1Content}
-                    onChange={(e) => setForm({ ...form, chapter1Content: e.target.value })}
-                    placeholder="Optional text if you want auto-PDF generation..."
-                    className="w-full px-3 py-2 rounded-lg bg-white border border-stone-300"
-                  />
-                </div>
-
-                <label className="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+                  <label className="block font-semibold text-slate-700 mb-1">Author (Optional)</label>
                   <input
-                    type="checkbox"
-                    checked={form.featured}
-                    onChange={(e) => setForm({ ...form, featured: e.target.checked })}
+                    type="text"
+                    value={form.author}
+                    onChange={(e) => setForm({ ...form, author: e.target.value })}
+                    placeholder="RatuFresh"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
                   />
-                  <span>Show as Featured Book on Homepage Hero</span>
-                </label>
-
-                <div className="pt-3 flex items-center justify-end gap-3 border-t border-stone-100">
-                  <button
-                    type="button"
-                    onClick={() => setIsModalOpen(false)}
-                    className="px-4 py-2.5 rounded-xl border border-stone-300 font-semibold text-stone-600 cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={saving || uploadingPdf || uploadingCover}
-                    className="px-6 py-2.5 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white font-semibold shadow-md cursor-pointer disabled:opacity-60"
-                  >
-                    {uploadingPdf || uploadingCover
-                      ? 'Wait for Upload...'
-                      : saving
-                      ? 'Saving...'
-                      : editingId
-                      ? 'Save Changes'
-                      : 'Publish Free eBook'}
-                  </button>
                 </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Pages</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={form.pageCount}
+                    onChange={(e) => setForm({ ...form, pageCount: Number(e.target.value) })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
+                  />
+                </div>
+              </div>
+
+              {/* Clean Upload Section: Cover Image + PDF */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-2.5">
+                  <span className="font-semibold text-slate-800 block">Cover Photo</span>
+                  {form.coverImage && (
+                    <img
+                      src={form.coverImage}
+                      alt="Cover Preview"
+                      className="w-20 h-26 object-cover rounded-lg border border-slate-200"
+                    />
+                  )}
+                  <label className="flex items-center justify-center gap-2 w-full py-2 px-3 rounded-lg bg-white border border-slate-300 hover:border-slate-900 text-xs font-semibold text-slate-800 cursor-pointer">
+                    <ImageIcon className="w-4 h-4 text-blue-600" />
+                    <span>{uploadingCover ? 'Uploading...' : form.coverImage ? 'Change Cover' : 'Upload Cover'}</span>
+                    <input type="file" accept="image/*" onChange={handleCoverUpload} className="hidden" />
+                  </label>
+                  <label className="flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={form.hideOverlayText}
+                      onChange={(e) => setForm({ ...form, hideOverlayText: e.target.checked })}
+                    />
+                    <span>Cover image already has title text</span>
+                  </label>
+                </div>
+
+                <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-2.5 flex flex-col justify-between">
+                  <div>
+                    <span className="font-semibold text-slate-800 block mb-1">PDF File (Max 10 MB)</span>
+                    <p className="text-[11px] text-slate-500">
+                      Stored safely in Cloudinary &amp; unlocked only after email OTP.
+                    </p>
+                  </div>
+
+                  {form.pdfUrl && (
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 p-2 rounded-lg">
+                      <CheckCircle2 className="w-3.5 h-3.5 flex-shrink-0" />
+                      <span>PDF Uploaded ({form.fileSize || 'Ready'})</span>
+                    </div>
+                  )}
+
+                  <label className="flex items-center justify-center gap-2 w-full py-2 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">
+                    <Upload className="w-4 h-4 text-emerald-400" />
+                    <span>{uploadingPdf ? 'Uploading PDF...' : form.pdfUrl ? 'Replace PDF' : 'Upload PDF'}</span>
+                    <input type="file" accept="application/pdf" onChange={handlePdfUpload} className="hidden" />
+                  </label>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Full Overview (Optional)</label>
+                <textarea
+                  rows={3}
+                  value={form.description}
+                  onChange={(e) => setForm({ ...form, description: e.target.value })}
+                  placeholder="Write what readers will learn inside this eBook..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300"
+                />
+              </div>
+
+              <label className="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.featured}
+                  onChange={(e) => setForm({ ...form, featured: e.target.checked })}
+                />
+                <span>Feature this book on the homepage banner</span>
+              </label>
+
+              <div className="pt-3 flex items-center justify-end gap-2.5 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="px-4 py-2 rounded-lg border border-slate-300 font-semibold text-slate-600 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving || uploadingPdf || uploadingCover}
+                  className="px-5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold cursor-pointer disabled:opacity-60"
+                >
+                  {uploadingPdf || uploadingCover
+                    ? 'Uploading file...'
+                    : saving
+                    ? 'Saving...'
+                    : editingId
+                    ? 'Save Changes'
+                    : 'Publish eBook'}
+                </button>
               </div>
             </form>
           </div>

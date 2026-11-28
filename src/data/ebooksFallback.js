@@ -69,7 +69,7 @@ export const FALLBACK_EBOOKS = [
         comment: "Crisp writing without filler pages. Reads like an essay collection from Stripe Press."
       }
     ],
-    downloadCount: 14820,
+    downloadCount: 0,
     featured: true,
     published: true
   },
@@ -122,7 +122,7 @@ export const FALLBACK_EBOOKS = [
         comment: "Cleanest practical breakdown of context engineering I've read this year."
       }
     ],
-    downloadCount: 11340,
+    downloadCount: 0,
     featured: false,
     published: true
   },
@@ -175,7 +175,7 @@ export const FALLBACK_EBOOKS = [
         comment: "Implemented the 90-minute block rule last Monday. Finished a research draft in 3 days instead of 3 weeks."
       }
     ],
-    downloadCount: 9610,
+    downloadCount: 0,
     featured: false,
     published: true
   },
@@ -228,7 +228,7 @@ export const FALLBACK_EBOOKS = [
         comment: "Zero hype, pure wisdom. Should be required reading for every 20-something starting their career."
       }
     ],
-    downloadCount: 10490,
+    downloadCount: 0,
     featured: false,
     published: true
   },
@@ -281,7 +281,7 @@ export const FALLBACK_EBOOKS = [
         comment: "Beautifully explained. Immediately improved my product landing page layout after reading Chapter 1."
       }
     ],
-    downloadCount: 7230,
+    downloadCount: 0,
     featured: false,
     published: true
   },
@@ -334,7 +334,7 @@ export const FALLBACK_EBOOKS = [
         comment: "Short, refreshing, zero toxic hustle jargon. I finished it over coffee in one sitting."
       }
     ],
-    downloadCount: 8950,
+    downloadCount: 0,
     featured: false,
     published: true
   }
