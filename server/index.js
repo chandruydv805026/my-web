@@ -2377,6 +2377,14 @@ app.post('/api/ebooks/upload-pdf', requireAdmin, upload.single('file'), async (r
     const fileSizeMb = `${Math.max(0.1, (req.file.size / (1024 * 1024))).toFixed(1)} MB`;
 
     if (hasCloud) {
+      if (req.file.size > 10 * 1024 * 1024) {
+        try { fs.unlinkSync(req.file.path); } catch {}
+        return res.status(400).json({
+          success: false,
+          message: `PDF is ${fileSizeMb}. Cloudinary Free supports up to 10 MB per PDF—please compress it under 10 MB and try again.`
+        });
+      }
+
       try {
         cloudinary.config({
           cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
@@ -2397,7 +2405,11 @@ app.post('/api/ebooks/upload-pdf', requireAdmin, upload.single('file'), async (r
           storage: 'cloudinary_private'
         });
       } catch (err) {
-        console.warn('Cloudinary PDF upload fallback to private folder:', err.message);
+        try { fs.unlinkSync(req.file.path); } catch {}
+        return res.status(500).json({
+          success: false,
+          message: `Cloudinary PDF upload failed: ${err.message}`
+        });
       }
     }
 

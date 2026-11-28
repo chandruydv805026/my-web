@@ -257,6 +257,11 @@ export default function AdminEbookStudio() {
   const handlePdfUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      const mb = (file.size / (1024 * 1024)).toFixed(1);
+      showToast(`File is ${mb} MB. Max 10 MB allowed per PDF — compress with ilovepdf.com first.`, 'info');
+      return;
+    }
     setUploadingPdf(true);
     try {
       const fd = new FormData();
@@ -269,7 +274,7 @@ export default function AdminEbookStudio() {
       const data = await res.json();
       if (data.success && data.url) {
         setForm((prev) => ({ ...prev, pdfUrl: data.url, fileSize: data.fileSize || prev.fileSize }));
-        showToast('Protected PDF uploaded safely!');
+        showToast(`PDF saved to Cloudinary (${data.fileSize})!`);
       } else {
         showToast(data.message || 'PDF upload failed', 'info');
       }
@@ -869,9 +874,14 @@ export default function AdminEbookStudio() {
 
                   <label className="flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">
                     <Upload className="w-4 h-4 text-emerald-400" />
-                    <span>{uploadingPdf ? 'Uploading PDF...' : form.pdfUrl ? 'Replace Protected PDF' : 'Upload Protected PDF File'}</span>
+                    <span>{uploadingPdf ? 'Uploading PDF to Cloudinary...' : form.pdfUrl ? 'Replace Protected PDF' : 'Upload Protected PDF File'}</span>
                     <input type="file" accept="application/pdf" onChange={handlePdfUpload} className="hidden" />
                   </label>
+                  {form.pdfUrl && (
+                    <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold text-center">
+                      ✅ Protected PDF Linked ({form.fileSize || 'Ready'})
+                    </div>
+                  )}
                   <p className="text-[11px] text-stone-500 text-center">
                     Stored privately in Cloudinary CDN (Max 10 MB/PDF) &amp; locked behind 4-digit Email OTP.
                   </p>
@@ -969,10 +979,16 @@ export default function AdminEbookStudio() {
                   </button>
                   <button
                     type="submit"
-                    disabled={saving}
+                    disabled={saving || uploadingPdf || uploadingCover}
                     className="px-6 py-2.5 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white font-semibold shadow-md cursor-pointer disabled:opacity-60"
                   >
-                    {saving ? 'Saving...' : editingId ? 'Save Changes' : 'Publish Free eBook'}
+                    {uploadingPdf || uploadingCover
+                      ? 'Wait for Upload...'
+                      : saving
+                      ? 'Saving...'
+                      : editingId
+                      ? 'Save Changes'
+                      : 'Publish Free eBook'}
                   </button>
                 </div>
               </div>
