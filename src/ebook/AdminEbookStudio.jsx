@@ -49,7 +49,8 @@ const EMPTY_FORM = {
   chapter1Content: '',
   pageCount: 64,
   fileSize: '2.2 MB',
-  featured: false
+  featured: false,
+  hideOverlayText: false
 };
 
 const UTM_LINKS = [
@@ -221,7 +222,8 @@ export default function AdminEbookStudio() {
       chapter1Content: firstChap.content || '',
       pageCount: book.pageCount || 64,
       fileSize: book.fileSize || '2.2 MB',
-      featured: Boolean(book.featured)
+      featured: Boolean(book.featured),
+      hideOverlayText: Boolean(book.hideOverlayText)
     });
     setIsModalOpen(true);
   };
@@ -302,6 +304,7 @@ export default function AdminEbookStudio() {
       pageCount: Number(form.pageCount) || 64,
       fileSize: form.fileSize || '2.2 MB',
       featured: Boolean(form.featured),
+      hideOverlayText: Boolean(form.hideOverlayText),
       isFree: true,
       published: true
     };
@@ -821,7 +824,8 @@ export default function AdminEbookStudio() {
                     category: form.category,
                     coverImage: form.coverImage,
                     accentColor: form.accentColor,
-                    pageCount: form.pageCount
+                    pageCount: form.pageCount,
+                    hideOverlayText: form.hideOverlayText
                   }}
                   size="modal"
                 />
@@ -847,11 +851,20 @@ export default function AdminEbookStudio() {
                   </div>
                 </div>
 
-                <div className="w-full space-y-2">
+                <div className="w-full space-y-2.5">
                   <label className="flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl bg-white border border-stone-300 hover:border-[#0F172A] text-xs font-semibold text-slate-800 cursor-pointer">
                     <ImageIcon className="w-4 h-4 text-amber-700" />
-                    <span>{uploadingCover ? 'Uploading Cover...' : 'Upload Cover Photo'}</span>
+                    <span>{uploadingCover ? 'Uploading to Cloudinary...' : 'Upload Cover Photo (Cloudinary)'}</span>
                     <input type="file" accept="image/*" onChange={handleCoverUpload} className="hidden" />
+                  </label>
+
+                  <label className="flex items-center gap-2 text-[11px] font-medium text-stone-600 cursor-pointer px-1">
+                    <input
+                      type="checkbox"
+                      checked={form.hideOverlayText}
+                      onChange={(e) => setForm((f) => ({ ...f, hideOverlayText: e.target.checked }))}
+                    />
+                    <span>Full Graphic Cover (hide generated text overlay)</span>
                   </label>
 
                   <label className="flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">

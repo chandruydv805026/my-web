@@ -2440,6 +2440,7 @@ app.post('/api/ebooks', requireAdmin, async (req, res) => {
       reviewCount: Number(b.reviewCount) || 12,
       downloadCount: Number(b.downloadCount) || 0,
       featured: Boolean(b.featured),
+      hideOverlayText: Boolean(b.hideOverlayText),
       published: b.published !== false
     });
 

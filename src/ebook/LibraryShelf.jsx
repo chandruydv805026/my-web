@@ -4,6 +4,16 @@ import { EBOOK_CATEGORIES } from '../data/ebooksFallback';
 import { useEbooks } from '../context/EbookContext';
 import Book3DCover from './Book3DCover';
 
+const CATEGORY_THUMBS = {
+  'All Editions': 'https://images.unsplash.com/photo-1524995997946-a1c2e315a42f?w=120&auto=format&fit=crop&q=80',
+  'Business & Strategy': 'https://images.unsplash.com/photo-1507842217343-583bb7270b66?w=120&auto=format&fit=crop&q=80',
+  'AI & Future Tech': 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=120&auto=format&fit=crop&q=80',
+  'Productivity': 'https://images.unsplash.com/photo-1519681393784-d120267933ba?w=120&auto=format&fit=crop&q=80',
+  'Wealth & Finance': 'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=120&auto=format&fit=crop&q=80',
+  'Design & Craft': 'https://images.unsplash.com/photo-1513542789411-b6a5d4f31634?w=120&auto=format&fit=crop&q=80',
+  'Self-Mastery': 'https://images.unsplash.com/photo-1470252649378-9c29740c9fa8?w=120&auto=format&fit=crop&q=80'
+};
+
 export default function LibraryShelf() {
   const {
     ebooks,
@@ -51,10 +61,14 @@ export default function LibraryShelf() {
         </div>
       </div>
 
-      {/* Category Filter Pills */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-2 mb-8">
+      {/* Visual Category Filter Pills */}
+      <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-2 mb-8">
         {EBOOK_CATEGORIES.map((cat) => {
           const active = selectedCategory === cat;
+          const matchingBook = ebooks.find((b) => b.published !== false && b.category === cat && b.coverImage);
+          const thumbSrc = cat === 'All Editions'
+            ? CATEGORY_THUMBS['All Editions']
+            : (matchingBook?.coverImage || CATEGORY_THUMBS[cat]);
           const count =
             cat === 'All Editions'
               ? ebooks.filter((b) => b.published !== false).length
@@ -64,12 +78,20 @@ export default function LibraryShelf() {
             <button
               key={cat}
               onClick={() => setSelectedCategory(cat)}
-              className={`px-3.5 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition flex items-center gap-1.5 cursor-pointer ${
+              className={`pl-1.5 pr-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition flex items-center gap-2 cursor-pointer ${
                 active
-                  ? 'bg-[#0F172A] text-white'
-                  : 'bg-white text-stone-600 border border-stone-200 hover:border-stone-400 hover:text-[#0F172A]'
+                  ? 'bg-[#0F172A] text-white shadow-sm'
+                  : 'bg-white text-stone-700 border border-stone-200 hover:border-stone-400 hover:text-[#0F172A]'
               }`}
             >
+              <img
+                src={thumbSrc}
+                alt={cat}
+                loading="lazy"
+                className={`w-6 h-6 rounded-full object-cover flex-shrink-0 ring-1 ${
+                  active ? 'ring-amber-300' : 'ring-stone-200'
+                }`}
+              />
               <span>{cat}</span>
               <span className={`font-mono-meta text-[10px] ${active ? 'text-amber-300' : 'text-stone-400'}`}>
                 ({count})

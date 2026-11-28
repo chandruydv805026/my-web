@@ -171,18 +171,32 @@ export default function Book3DCover({
           style={{ backgroundColor: theme.foil }}
         />
 
-        {/* Editorial Cover Photo Texture Blend (if provided) */}
+        {/* Cover Art / Uploaded Cloudinary Photo */}
         {book.coverImage && (
           <img
             src={book.coverImage}
             alt={book.title}
             loading="lazy"
-            className="absolute inset-0 w-full h-full object-cover opacity-28 mix-blend-overlay scale-105"
+            className={`absolute inset-0 w-full h-full object-cover ${
+              book.hideOverlayText
+                ? 'opacity-100'
+                : 'opacity-55 scale-105'
+            }`}
+          />
+        )}
+
+        {/* Readability Scrim (Skipped when user uploaded full pre-designed graphic cover) */}
+        {!book.hideOverlayText && (
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background: `linear-gradient(160deg, ${theme.bgFrom}b8 0%, ${theme.bgVia}94 48%, ${theme.bgTo}ee 100%)`
+            }}
           />
         )}
 
         {/* Crisp Vector Geometry Artwork */}
-        {!isThumb && (
+        {!isThumb && !book.hideOverlayText && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
             <div className="w-[88%] h-[88%] translate-x-4 translate-y-2">
               <CoverVectorArt pattern={theme.pattern} foil={theme.foil} />
@@ -200,19 +214,20 @@ export default function Book3DCover({
         )}
 
         {/* Inset Hairline Metallic Border */}
-        {!isThumb && (
+        {!isThumb && !book.hideOverlayText && (
           <div
             className="absolute inset-[10px] sm:inset-[12px] right-[14px] rounded-[2px] pointer-events-none z-10 border"
-            style={{ borderColor: `${theme.foil}40` }}
+            style={{ borderColor: `${theme.foil}45` }}
           />
         )}
 
-        {/* Front Cover Typography */}
-        <div
-          className={`relative z-10 h-full flex flex-col justify-between ${
-            isThumb ? 'p-2' : 'p-4 sm:p-5 pr-5 sm:pr-6'
-          }`}
-        >
+        {/* Front Cover Typography (Only rendered when not hidden for full graphic cover) */}
+        {!book.hideOverlayText && (
+          <div
+            className={`relative z-10 h-full flex flex-col justify-between ${
+              isThumb ? 'p-2' : 'p-4 sm:p-5 pr-5 sm:pr-6'
+            }`}
+          >
           {/* Top Imprint & Tag */}
           <div>
             {!isThumb && (
@@ -281,6 +296,7 @@ export default function Book3DCover({
             )}
           </div>
         </div>
+        )}
       </div>
     </div>
   );
