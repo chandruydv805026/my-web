@@ -2271,7 +2271,43 @@ app.get('/api/ebooks/protected-download', pdfConcurrencyGuard(15), async (req, r
       }
     }
 
-    // Proxy custom Cloudinary RAW PDF cleanly without ever exposing Cloudinary URL
+    // Proxy Cloudinary RAW PDF via Signed Private Download URL (bypasses 401 ACL restrictions safely)
+    if (ebook.pdfUrl && (ebook.pdfUrl.startsWith('cld-raw://') || ebook.pdfUrl.includes('res.cloudinary.com/'))) {
+      try {
+        cloudinary.config({
+          cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+          api_key: process.env.CLOUDINARY_API_KEY,
+          api_secret: process.env.CLOUDINARY_API_SECRET
+        });
+
+        let publicId = '';
+        if (ebook.pdfUrl.startsWith('cld-raw://')) {
+          publicId = ebook.pdfUrl.replace('cld-raw://', '');
+        } else {
+          const match = ebook.pdfUrl.match(/\/raw\/upload\/(?:v\d+\/)?(.+)$/);
+          if (match && match[1]) publicId = decodeURIComponent(match[1]);
+        }
+
+        if (publicId) {
+          const signedDownloadUrl = cloudinary.utils.private_download_url(publicId, '', {
+            resource_type: 'raw',
+            type: 'upload',
+            expires_at: Math.floor(Date.now() / 1000) + 180
+          });
+          const pdfRes = await fetch(signedDownloadUrl);
+          if (pdfRes.ok) {
+            const arrayBuf = await pdfRes.arrayBuffer();
+            res.setHeader('Content-Type', 'application/pdf');
+            res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+            return res.send(Buffer.from(arrayBuf));
+          }
+        }
+      } catch (cloudErr) {
+        console.warn('Cloudinary signed PDF stream notice:', cloudErr.message);
+      }
+    }
+
+    // Proxy any external non-Cloudinary PDF URL cleanly
     if (ebook.pdfUrl && ebook.pdfUrl.startsWith('http')) {
       try {
         const pdfRes = await fetch(ebook.pdfUrl);
@@ -2356,9 +2392,9 @@ app.post('/api/ebooks/upload-pdf', requireAdmin, upload.single('file'), async (r
         try { fs.unlinkSync(req.file.path); } catch {}
         return res.json({
           success: true,
-          url: result.secure_url,
+          url: `cld-raw://${result.public_id}`,
           fileSize: fileSizeMb,
-          storage: 'cloudinary'
+          storage: 'cloudinary_private'
         });
       } catch (err) {
         console.warn('Cloudinary PDF upload fallback to private folder:', err.message);

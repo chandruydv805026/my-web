@@ -873,7 +873,7 @@ export default function AdminEbookStudio() {
                     <input type="file" accept="application/pdf" onChange={handlePdfUpload} className="hidden" />
                   </label>
                   <p className="text-[11px] text-stone-500 text-center">
-                    PDF stays 100% hidden &amp; protected behind Email OTP verification.
+                    Stored privately in Cloudinary CDN (Max 10 MB/PDF) &amp; locked behind 4-digit Email OTP.
                   </p>
                 </div>
               </div>
