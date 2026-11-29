@@ -28,6 +28,7 @@ import Subscriber from './models/Subscriber.js';
 import DownloadLog from './models/DownloadLog.js';
 import TrafficVisit from './models/TrafficVisit.js';
 import SiteConfig from './models/SiteConfig.js';
+import AdminApiKey from './models/AdminApiKey.js';
 import { streamGeneratedEbookPdf } from './services/ebookPdfService.js';
 import {
   validateRealEmail,
@@ -162,6 +163,7 @@ app.use(cors({
     }
     return callback(new Error('Origin not allowed by CORS policy'), false);
   },
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-API-Key'],
   credentials: true
 }));
 app.use(cookieParser());
@@ -188,23 +190,122 @@ const setSessionCookie = (res, token) => {
   });
 };
 
-// Security Middleware: Protect Admin endpoints via HTTP-only Session Cookie
-const requireAdmin = async (req, res, next) => {
-  try {
-    const token = req.cookies?.ratumart_session || (req.headers.authorization && req.headers.authorization.split(' ')[1]);
-    if (!token) {
-      return res.status(401).json({ success: false, message: 'Admin authentication required. Please sign in.' });
+// Helper: Hash API key with SHA-256 (plain keys are never stored in DB)
+const hashBotApiKey = (rawKey) => crypto.createHash('sha256').update(String(rawKey)).digest('hex');
+
+// Brute-force guard for invalid rf_bot_ key attempts (10 bad tries / 15 min -> 15 min IP block)
+const botKeyFailureMap = new Map();
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, rec] of botKeyFailureMap) {
+    if (now > (rec.lockedUntil || rec.resetAt || 0)) botKeyFailureMap.delete(k);
+  }
+}, 5 * 60 * 1000).unref();
+
+// Shared Admin Resolver: supports Human Admin HttpOnly JWT Cookie OR Bot API Key (Authorization: Bearer rf_bot_... / X-API-Key)
+async function resolveAdminCaller(req) {
+  const bearerHeader = req.headers.authorization?.startsWith('Bearer ')
+    ? req.headers.authorization.slice(7).trim()
+    : '';
+  const xApiKey = typeof req.headers['x-api-key'] === 'string' ? req.headers['x-api-key'].trim() : '';
+  const token = xApiKey || bearerHeader || req.cookies?.ratumart_session || '';
+
+  if (!token) return { ok: false, status: 401, message: 'Admin authentication required. Please sign in.' };
+
+  // 1. Check Bot Admin API Key (rf_bot_<64 hex chars>)
+  if (token.startsWith('rf_bot_')) {
+    const ip = getClientIp(req);
+    const now = Date.now();
+    const failRec = botKeyFailureMap.get(ip);
+    if (failRec?.lockedUntil && now < failRec.lockedUntil) {
+      return { ok: false, status: 429, message: 'Too many invalid API key attempts. Try again in 15 minutes.' };
     }
 
+    if (!/^rf_bot_[a-f0-9]{64}$/i.test(token) || mongoose.connection.readyState !== 1) {
+      const nextCount = (failRec && now < failRec.resetAt ? failRec.count : 0) + 1;
+      botKeyFailureMap.set(ip, {
+        count: nextCount,
+        resetAt: now + 15 * 60 * 1000,
+        lockedUntil: nextCount >= 10 ? now + 15 * 60 * 1000 : 0
+      });
+      return { ok: false, status: 401, message: 'Invalid Bot API Key.' };
+    }
+
+    const keyHash = hashBotApiKey(token);
+    const keyDoc = await AdminApiKey.findOne({ keyHash, revoked: { $ne: true } });
+    if (!keyDoc) {
+      const nextCount = (failRec && now < failRec.resetAt ? failRec.count : 0) + 1;
+      botKeyFailureMap.set(ip, {
+        count: nextCount,
+        resetAt: now + 15 * 60 * 1000,
+        lockedUntil: nextCount >= 10 ? now + 15 * 60 * 1000 : 0
+      });
+      return { ok: false, status: 401, message: 'Invalid or revoked Bot API Key.' };
+    }
+
+    botKeyFailureMap.delete(ip);
+    // Update last-used telemetry asynchronously without slowing down bot call
+    AdminApiKey.findByIdAndUpdate(keyDoc._id, {
+      $set: { lastUsedAt: new Date(), lastUsedIp: String(ip).slice(0, 64) },
+      $inc: { usageCount: 1 }
+    }).catch(() => {});
+
+    return {
+      ok: true,
+      admin: {
+        id: keyDoc._id.toString(),
+        email: keyDoc.createdBy || 'admin@ratumart.com',
+        role: 'admin',
+        isBotKey: true,
+        keyName: keyDoc.name,
+        keyPrefix: keyDoc.keyPrefix
+      }
+    };
+  }
+
+  // 2. Check Human Admin Session JWT
+  try {
     const decoded = jwt.verify(token, JWT_SECRET);
     if (!decoded || decoded.role !== 'admin') {
-      return res.status(403).json({ success: false, message: 'Forbidden: Admin privileges required.' });
+      return { ok: false, status: 403, message: 'Forbidden: Admin privileges required.' };
     }
+    return { ok: true, admin: { ...decoded, isBotKey: false } };
+  } catch {
+    return { ok: false, status: 401, message: 'Invalid or expired session. Please log in again.' };
+  }
+}
 
-    req.admin = decoded;
+// Security Middleware: Protect Admin endpoints (allows Password Admin Session OR valid Bot API Key)
+const requireAdmin = async (req, res, next) => {
+  try {
+    const auth = await resolveAdminCaller(req);
+    if (!auth.ok) {
+      return res.status(auth.status).json({ success: false, message: auth.message });
+    }
+    req.admin = auth.admin;
     next();
-  } catch (err) {
-    return res.status(401).json({ success: false, message: 'Invalid or expired session. Please log in again.' });
+  } catch {
+    return res.status(401).json({ success: false, message: 'Authentication check failed.' });
+  }
+};
+
+// Strict Privilege Separation: Only password-logged-in Human Admin can create, view, or delete Bot API keys!
+const requireHumanAdmin = async (req, res, next) => {
+  try {
+    const auth = await resolveAdminCaller(req);
+    if (!auth.ok) {
+      return res.status(auth.status).json({ success: false, message: auth.message });
+    }
+    if (auth.admin.isBotKey) {
+      return res.status(403).json({
+        success: false,
+        message: 'Security rule: Bot API keys cannot view, create, or delete other API keys. Sign in to Admin Panel directly.'
+      });
+    }
+    req.admin = auth.admin;
+    next();
+  } catch {
+    return res.status(401).json({ success: false, message: 'Human Admin authentication required.' });
   }
 };
 
@@ -2111,11 +2212,8 @@ app.get('/api/ebooks', async (req, res) => {
 
     let isAdminCaller = false;
     if (all === 'true') {
-      try {
-        const token = req.cookies?.ratumart_session || (req.headers.authorization && req.headers.authorization.split(' ')[1]);
-        const decoded = token ? jwt.verify(token, JWT_SECRET) : null;
-        isAdminCaller = decoded?.role === 'admin';
-      } catch {}
+      const auth = await resolveAdminCaller(req);
+      isAdminCaller = auth.ok;
     }
 
     if (mongoose.connection.readyState !== 1) {
@@ -2579,14 +2677,16 @@ app.post('/api/ebooks/upload-pdf', requireAdmin, upload.single('file'), async (r
   }
 });
 
-// 7. GET /api/ebooks/:id — Single eBook details (pdfUrl, chapters & unpublished strictly hidden)
+// 7. GET /api/ebooks/:id — Single eBook details (Admins/Bots see full editable fields; Public never sees pdfUrl/chapters/drafts)
 app.get('/api/ebooks/:id', async (req, res) => {
   try {
+    const auth = await resolveAdminCaller(req);
+    const isAdminCaller = auth.ok;
     const ebook = await resolveEbookByIdOrSlug(req.params.id);
-    if (!ebook || ebook.published === false) {
+    if (!ebook || (!isAdminCaller && ebook.published === false)) {
       return res.status(404).json({ success: false, message: 'Edition not found.' });
     }
-    res.json({ success: true, ebook: sanitizePublicEbook(ebook, false) });
+    res.json({ success: true, ebook: sanitizePublicEbook(ebook, isAdminCaller) });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -2887,8 +2987,88 @@ app.get('/api/subscribers', requireAdmin, async (req, res) => {
 
 app.delete('/api/subscribers/:id', requireAdmin, async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid subscriber ID.' });
+    }
     await Subscriber.findByIdAndDelete(req.params.id);
     res.json({ success: true, message: 'Subscriber removed.' });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ================= ADMIN BOT API KEY MANAGER (HUMAN ADMIN ONLY + PRIVILEGE SEPARATION) ================= //
+
+// Bot Ping / Verify Key (Accepts Bot API Key or Human Session)
+app.get('/api/bot/me', requireAdmin, (req, res) => {
+  res.json({
+    success: true,
+    authenticatedAs: req.admin.isBotKey ? 'bot_api_key' : 'human_admin_session',
+    keyName: req.admin.keyName || null,
+    keyPrefix: req.admin.keyPrefix || null,
+    permissions: 'full_admin'
+  });
+});
+
+// List API Keys (Human Admin Cookie Only — never exposes keyHash or raw key)
+app.get('/api/admin-keys', requireHumanAdmin, async (req, res) => {
+  try {
+    const keys = await AdminApiKey.find({ revoked: { $ne: true } }).sort({ createdAt: -1 });
+    res.json({ success: true, count: keys.length, keys });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Create New Bot API Key (Human Admin Cookie Only — shows raw key ONE TIME only!)
+app.post('/api/admin-keys', requireHumanAdmin, async (req, res) => {
+  try {
+    const rawName = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    const name = rawName.slice(0, 80) || 'Automation Bot';
+
+    const activeCount = await AdminApiKey.countDocuments({ revoked: { $ne: true } });
+    if (activeCount >= 10) {
+      return res.status(400).json({
+        success: false,
+        message: 'Maximum 10 active Bot API keys allowed. Please revoke an unused key first.'
+      });
+    }
+
+    const rawSecret = crypto.randomBytes(32).toString('hex');
+    const apiKey = `rf_bot_${rawSecret}`;
+    const keyHash = hashBotApiKey(apiKey);
+    const keyPrefix = `${apiKey.slice(0, 15)}...`;
+
+    const created = await AdminApiKey.create({
+      name,
+      keyPrefix,
+      keyHash,
+      permissions: 'full_admin',
+      createdBy: req.admin.email || 'admin@ratumart.com'
+    });
+
+    res.status(201).json({
+      success: true,
+      message: 'Bot API key created! Copy it now — it cannot be retrieved again.',
+      apiKey,
+      key: created
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Revoke / Permanently Delete Bot API Key (Human Admin Cookie Only)
+app.delete('/api/admin-keys/:id', requireHumanAdmin, async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid API key ID.' });
+    }
+    const removed = await AdminApiKey.findByIdAndDelete(req.params.id);
+    if (!removed) {
+      return res.status(404).json({ success: false, message: 'API key not found.' });
+    }
+    res.json({ success: true, message: `API key "${removed.name}" revoked and deleted.` });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

@@ -9,11 +9,13 @@ import {
   FileSpreadsheet,
   Globe,
   Image as ImageIcon,
+  KeyRound,
   Lock,
   LogOut,
   Mail,
   Plus,
   Settings,
+  ShieldCheck,
   Star,
   Trash2,
   Upload,
@@ -70,13 +72,20 @@ export default function AdminEbookStudio() {
   const [loggingIn, setLoggingIn] = useState(false);
 
   // Dashboard UI State
-  const [activeTab, setActiveTab] = useState('books'); // 'books' | 'emails' | 'traffic' | 'settings'
+  const [activeTab, setActiveTab] = useState('books'); // 'books' | 'emails' | 'traffic' | 'apikeys' | 'settings'
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [uploadingCover, setUploadingCover] = useState(false);
   const [uploadingPdf, setUploadingPdf] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  // Bot API Key Manager State
+  const [botKeys, setBotKeys] = useState([]);
+  const [newKeyName, setNewKeyName] = useState('');
+  const [creatingKey, setCreatingKey] = useState(false);
+  const [revealedKey, setRevealedKey] = useState('');
+  const [loadingKeys, setLoadingKeys] = useState(false);
 
   // Settings State
   const [configForm, setConfigForm] = useState({
@@ -215,6 +224,65 @@ export default function AdminEbookStudio() {
     closeHistoryLayer('admin-modal', () => setIsModalOpen(false));
   };
 
+  const fetchBotKeys = async () => {
+    setLoadingKeys(true);
+    try {
+      const res = await fetch('/api/admin-keys', { credentials: 'include' });
+      const data = await res.json();
+      if (data.success && Array.isArray(data.keys)) {
+        setBotKeys(data.keys);
+      }
+    } catch {}
+    finally {
+      setLoadingKeys(false);
+    }
+  };
+
+  const handleCreateBotKey = async (e) => {
+    e.preventDefault();
+    setCreatingKey(true);
+    try {
+      const res = await fetch('/api/admin-keys', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ name: newKeyName.trim() || 'Auto Publisher Bot' })
+      });
+      const data = await res.json();
+      if (data.success && data.apiKey) {
+        setRevealedKey(data.apiKey);
+        setNewKeyName('');
+        await fetchBotKeys();
+        showToast('New Bot API Key created! Copy and store it safely.');
+      } else {
+        showToast(data.message || 'Could not create API key', 'info');
+      }
+    } catch {
+      showToast('Failed to create API key', 'info');
+    } finally {
+      setCreatingKey(false);
+    }
+  };
+
+  const handleRevokeBotKey = async (keyItem) => {
+    if (!window.confirm(`Revoke API key "${keyItem.name}" (${keyItem.keyPrefix})? Any bot using it will stop working immediately.`)) {
+      return;
+    }
+    try {
+      const res = await fetch(`/api/admin-keys/${keyItem.id}`, {
+        method: 'DELETE',
+        credentials: 'include'
+      });
+      const data = await res.json();
+      if (data.success) {
+        await fetchBotKeys();
+        showToast('API key revoked cleanly', 'info');
+      }
+    } catch {
+      showToast('Failed to revoke API key', 'info');
+    }
+  };
+
   const switchAdminTab = (tabId) => {
     if (tabId === 'books') {
       if (typeof window !== 'undefined' && window.history.state?.rfLayer === 'admin-tab') {
@@ -228,7 +296,8 @@ export default function AdminEbookStudio() {
     const alreadySubTab = typeof window !== 'undefined' && window.history.state?.rfLayer === 'admin-tab';
     pushHistoryLayer('admin-tab', { replace: alreadySubTab });
     setActiveTab(tabId);
-    fetchAdminAnalytics();
+    if (tabId === 'apikeys') fetchBotKeys();
+    else fetchAdminAnalytics();
   };
 
   const handleCoverUpload = async (e) => {
@@ -450,6 +519,7 @@ export default function AdminEbookStudio() {
               { id: 'books', label: 'My eBooks', icon: BookOpen },
               { id: 'emails', label: 'Email List', icon: Mail },
               { id: 'traffic', label: 'Traffic Stats', icon: BarChart3 },
+              { id: 'apikeys', label: 'API Keys', icon: KeyRound },
               { id: 'settings', label: 'Settings', icon: Settings }
             ].map((tab) => {
               const Icon = tab.icon;
@@ -677,7 +747,139 @@ export default function AdminEbookStudio() {
           </div>
         )}
 
-        {/* TAB 4: CLEAN SETTINGS */}
+        {/* TAB 4: BOT API KEYS MANAGER */}
+        {activeTab === 'apikeys' && (
+          <div className="space-y-6">
+            <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <KeyRound className="w-4 h-4 text-emerald-700" />
+                    <span>Bot Admin API Keys (Full Admin Access)</span>
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Create a secret key so your bot can automatically upload PDFs, add books, edit titles, or delete editions over HTTPS.
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full self-start">
+                  <ShieldCheck className="w-3.5 h-3.5" /> SHA-256 Hashed Storage
+                </span>
+              </div>
+
+              {revealedKey && (
+                <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-300 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-emerald-900">
+                      Copy your new Bot API Key now — it will never be shown again!
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setRevealedKey('')}
+                      className="text-xs font-semibold text-emerald-800 hover:underline cursor-pointer"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <code className="flex-1 px-3 py-2 rounded-lg bg-white border border-emerald-200 font-mono text-xs text-slate-900 break-all select-all">
+                      {revealedKey}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(revealedKey);
+                        showToast('Bot API key copied!');
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5" /> Copy Key
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <form onSubmit={handleCreateBotKey} className="flex flex-col sm:flex-row gap-3">
+                <input
+                  type="text"
+                  value={newKeyName}
+                  onChange={(e) => setNewKeyName(e.target.value)}
+                  placeholder="Bot name (e.g. Auto Publisher Bot)"
+                  maxLength={80}
+                  className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-slate-900"
+                />
+                <button
+                  type="submit"
+                  disabled={creatingKey}
+                  className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>{creatingKey ? 'Generating...' : 'Generate API Key'}</span>
+                </button>
+              </form>
+
+              <div className="border border-slate-200 rounded-xl overflow-hidden">
+                {loadingKeys ? (
+                  <div className="p-6 text-center text-xs text-slate-500">Loading API keys...</div>
+                ) : botKeys.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-slate-500">
+                    No Bot API keys created yet. Generate one above to connect your automation bot.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-100">
+                    {botKeys.map((k) => (
+                      <div key={k.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-sm text-slate-900">{k.name}</span>
+                            <code className="px-2 py-0.5 rounded bg-slate-100 text-[11px] font-mono text-slate-700">
+                              {k.keyPrefix}
+                            </code>
+                          </div>
+                          <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-4 gap-y-1">
+                            <span>Calls: <strong>{k.usageCount || 0}</strong></span>
+                            <span>Last used: {k.lastUsedAt ? new Date(k.lastUsedAt).toLocaleString() : 'Never'}</span>
+                            {k.lastUsedIp && <span>IP: {k.lastUsedIp}</span>}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRevokeBotKey(k)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold cursor-pointer self-start sm:self-center"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Revoke</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-3">
+              <h3 className="text-sm font-bold text-slate-900">How Your Bot Uses This Key</h3>
+              <p className="text-xs text-slate-500">
+                Send header <code className="bg-slate-100 px-1.5 py-0.5 rounded text-slate-800">Authorization: Bearer rf_bot_...</code> (or <code className="bg-slate-100 px-1.5 py-0.5 rounded text-slate-800">X-API-Key</code>) over HTTPS. For safety, bot keys can manage eBooks, files, analytics, and settings — but cannot create or revoke other API keys.
+              </p>
+              <pre className="p-3.5 rounded-xl bg-slate-900 text-slate-100 text-[11px] overflow-x-auto leading-relaxed">
+{`# 1. Verify bot key
+GET  https://ratufresh.me/api/bot/me
+
+# 2. Upload Cover & PDF (multipart/form-data field: "file")
+POST https://ratufresh.me/api/ebooks/upload-cover
+POST https://ratufresh.me/api/ebooks/upload-pdf
+
+# 3. Create / Edit / Delete eBook
+GET    https://ratufresh.me/api/ebooks?all=true
+POST   https://ratufresh.me/api/ebooks
+PATCH  https://ratufresh.me/api/ebooks/<BOOK_ID>
+DELETE https://ratufresh.me/api/ebooks/<BOOK_ID>`}
+              </pre>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 5: CLEAN SETTINGS */}
         {activeTab === 'settings' && (
           <form onSubmit={handleSaveConfig} className="max-w-xl bg-white p-6 rounded-xl border border-slate-200 space-y-5">
             <h3 className="font-bold text-base text-slate-900">Download Rules &amp; Analytics</h3>
