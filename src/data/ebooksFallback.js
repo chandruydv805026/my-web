@@ -32,20 +32,6 @@ export const FALLBACK_EBOOKS = [
       { chapter: 2, title: "Designing Permissionless Assets", pages: "30 – 62" },
       { chapter: 3, title: "The Craftsmanship Dividend", pages: "63 – 138" }
     ],
-    chapters: [
-      {
-        title: "The Myth of Visible Busyness",
-        content: `Every industry celebrates motion before it measures direction. Open any professional feed and you will find calendars packed with back-to-back calls, Slack channels blinking endlessly, and founders bragging about eighty-hour weeks. Yet the most resilient internet businesses rarely look frantic from the inside.\n\nQuiet leverage begins with a single realization: the internet does not care how exhausted you were while making something. It only rewards the clarity, usefulness, and durability of the artifact you leave behind. One cleanly written guide, one reliable tool, or one thoughtful publication can educate ten thousand people across twelve time zones simultaneously without costing an extra minute of your afternoon.\n\nWhen you detach output from hours spent sitting at a desk, your entire relationship with work transforms. You stop optimizing for looking productive and start optimizing for building things that remain useful long after the browser tab closes.`
-      },
-      {
-        title: "Designing Permissionless Assets",
-        content: `In earlier eras, scaling an idea across borders required distribution deals, warehouses, printing presses, and gatekeepers. Today, three engines offer practically zero marginal cost of reproduction: software, structured writing, and curated digital media.\n\nA permissionless asset works silently on your behalf at 3:00 AM in London while you are asleep in San Francisco or Ranchi. The secret is craftsmanship: because anyone can publish noise in thirty seconds, depth and polish have become the ultimate moat. People share what makes them look thoughtful for recommending it.\n\nStart with a small artifact you would happily send to your sharpest friend. Refine the structure until every paragraph earns its space. Give away your clearest thinking freely first—trust always precedes transaction.`
-      },
-      {
-        title: "The Craftsmanship Dividend",
-        content: `There is a hidden tax on rushing out mediocre work: nobody remembers it, and nobody tells their colleagues about it. Conversely, when a reader opens a free resource expecting typical shallow fluff and instead encounters thoughtful design, clean typography, and actionable depth, a psychological switch flips.\n\nWe call this the Craftsmanship Dividend. Over months and years, quality becomes your silent sales team. Links get bookmarked in Notion docs, forwarded in private founder WhatsApp groups, and cited in university newsletters—without a single dollar spent on ads.`
-      }
-    ],
     pageCount: 138,
     readingTime: "48 min read",
     fileSize: "3.4 MB",
@@ -95,16 +81,6 @@ export const FALLBACK_EBOOKS = [
       { chapter: 1, title: "Why Demo Prompts Break in Production", pages: "05 – 28" },
       { chapter: 2, title: "Context Engineering Over Magic Words", pages: "29 – 112" }
     ],
-    chapters: [
-      {
-        title: "Why Demo Prompts Break in Production",
-        content: `Every AI demo looks magical on Tuesday morning with a cherry-picked example. By Friday afternoon, real users paste messy PDFs, half-finished sentences, and unexpected edge cases, and the magic vanishes.\n\nProduction AI is not magic—it is systems engineering. The quality of an AI feature depends far less on clever phrasing than on how cleanly you constrain inputs, structure outputs, and handle failure gracefully.`
-      },
-      {
-        title: "Context Engineering Over Magic Words",
-        content: `Rather than begging a model to "think carefully and be accurate," invest your energy in giving it exact reference context, concrete negative examples, and explicit output schemas. Clarity in context beats poetic adjectives every single time.`
-      }
-    ],
     pageCount: 112,
     readingTime: "38 min read",
     fileSize: "2.9 MB",
@@ -147,16 +123,6 @@ export const FALLBACK_EBOOKS = [
     tableOfContents: [
       { chapter: 1, title: "The Fragmented Mind Tax", pages: "04 – 31" },
       { chapter: 2, title: "Architecture of the 90-Minute Block", pages: "32 – 94" }
-    ],
-    chapters: [
-      {
-        title: "The Fragmented Mind Tax",
-        content: `Each time you glance at a notification while solving a hard problem, your attention does not cleanly pause and resume. Cognitive scientists call the lag "attention residue"—minutes of lingering mental static after switching context.\n\nTen tiny checks an hour effectively prevent your brain from ever reaching deep synthesis. Protecting silence is not anti-social; it is the basic prerequisite for original thought.`
-      },
-      {
-        title: "Architecture of the 90-Minute Block",
-        content: `Humans do not work productively for eight continuous hours. Rather, our ultradian rhythms naturally peak in focused cycles of roughly ninety minutes followed by twenty minutes of restorative rest.`
-      }
     ],
     pageCount: 94,
     readingTime: "32 min read",
@@ -201,16 +167,6 @@ export const FALLBACK_EBOOKS = [
       { chapter: 1, title: "Optionality Beats Status", pages: "04 – 54" },
       { chapter: 2, title: "Boring Portfolios Win Long Wars", pages: "55 – 124" }
     ],
-    chapters: [
-      {
-        title: "Optionality Beats Status",
-        content: `True financial independence rarely announces itself with loud watches or rented supercars. Its highest dividend is invisible: waking up on Tuesday morning knowing you do not have to say yes to work you despise or people you do not respect.\n\nEvery dollar saved cleanly buys future mornings of autonomy. Never trade permanent optionality for temporary applause from strangers.`
-      },
-      {
-        title: "Boring Portfolios Win Long Wars",
-        content: `The financial media needs daily drama to sell advertisements. Compounding, by contrast, is extraordinarily boring in year two and astonishing in year twelve.`
-      }
-    ],
     pageCount: 124,
     readingTime: "44 min read",
     fileSize: "3.1 MB",
@@ -254,16 +210,6 @@ export const FALLBACK_EBOOKS = [
       { chapter: 1, title: "First Impressions in 200 Milliseconds", pages: "04 – 42" },
       { chapter: 2, title: "Rhythm, Measure, and Air", pages: "43 – 88" }
     ],
-    chapters: [
-      {
-        title: "First Impressions in 200 Milliseconds",
-        content: `Before a single headline is parsed intellectually, the human eye registers proportion, contrast, and breathing room. Cluttered interfaces signal haste and anxiety; generous spacing signals confidence and care.\n\nGreat design feels effortless precisely because dozens of unnecessary elements were quietly removed.`
-      },
-      {
-        title: "Rhythm, Measure, and Air",
-        content: `Keep body text between fifty-five and seventy-two characters per line—the classic measure used by master bookbinders for centuries.`
-      }
-    ],
     pageCount: 88,
     readingTime: "30 min read",
     fileSize: "4.2 MB",
@@ -306,16 +252,6 @@ export const FALLBACK_EBOOKS = [
     tableOfContents: [
       { chapter: 1, title: "Don't Let Strangers Start Your Day", pages: "04 – 38" },
       { chapter: 2, title: "Consistency Without Perfection", pages: "39 – 76" }
-    ],
-    chapters: [
-      {
-        title: "Don't Let Strangers Start Your Day",
-        content: `When the very first action of your waking morning is checking notifications or headlines, you immediately surrender your mental agenda to strangers' emergencies.\n\nReclaim just twenty minutes before opening your phone. Step outside into natural daylight, drink a tall glass of water, and decide what would make today deeply satisfying before the world chimes in.`
-      },
-      {
-        title: "Consistency Without Perfection",
-        content: `Rigid routines break the first time life gets unpredictable. Asymmetric rituals are built on minimum viable habits: even on busy travel mornings, ten calm minutes with a notebook keeps your internal compass steady.`
-      }
     ],
     pageCount: 76,
     readingTime: "26 min read",

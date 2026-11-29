@@ -170,10 +170,39 @@ const activeOtpStore = new Map();
 const emailSendHistory = new Map();
 // Track send history per IP: [timestamps]
 const ipSendHistory = new Map();
+// Track repeated wrong OTP invalidation cycles per email (stops distributed multi-IP guessing)
+const verifyLockStore = new Map();
 
 const TEN_MINUTES_MS = 10 * 60 * 1000;
+const FIFTEEN_MINUTES_MS = 15 * 60 * 1000;
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 const RESEND_COOLDOWN_MS = 60 * 1000; // 60 seconds cooldown
+
+// Periodic pruning so maps never grow unbounded in memory
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of activeOtpStore) {
+    if (now > v.expiresAt) activeOtpStore.delete(k);
+  }
+  for (const [k, times] of emailSendHistory) {
+    const valid = times.filter((t) => now - t < TWENTY_FOUR_HOURS_MS);
+    if (valid.length === 0) emailSendHistory.delete(k);
+    else emailSendHistory.set(k, valid);
+  }
+  for (const [k, times] of ipSendHistory) {
+    const valid = times.filter((t) => now - t < TEN_MINUTES_MS);
+    if (valid.length === 0) ipSendHistory.delete(k);
+    else ipSendHistory.set(k, valid);
+  }
+  for (const [k, rec] of verifyLockStore) {
+    if (now > (rec.lockedUntil || rec.windowResetAt || 0)) verifyLockStore.delete(k);
+  }
+}, 5 * 60 * 1000).unref();
+
+export function revokeEbookOtp({ email, canonicalEmail }) {
+  const key = canonicalEmail || email;
+  if (key) activeOtpStore.delete(key);
+}
 
 export function checkAndRecordOtpSendRate({ email, canonicalEmail, ip, dailyLimit = 8 }) {
   const now = Date.now();
@@ -262,13 +291,21 @@ export function issueEbookOtp({ email, canonicalEmail, ebookId, bookTitle }) {
 
 export function verifyEbookOtp({ email, canonicalEmail, code, ebookId }) {
   const key = canonicalEmail || email;
+  const now = Date.now();
+
+  const lockRec = verifyLockStore.get(key);
+  if (lockRec?.lockedUntil && now < lockRec.lockedUntil) {
+    const waitMin = Math.max(1, Math.ceil((lockRec.lockedUntil - now) / 60000));
+    return { valid: false, message: `Too many failed verification attempts. Please wait ${waitMin} minute(s) before trying again.` };
+  }
+
   const record = activeOtpStore.get(key);
 
   if (!record) {
     return { valid: false, message: 'No active verification code found. Please click "Send OTP" first.' };
   }
 
-  if (Date.now() > record.expiresAt) {
+  if (now > record.expiresAt) {
     activeOtpStore.delete(key);
     return { valid: false, message: 'This verification code has expired. Please request a new OTP.' };
   }
@@ -279,10 +316,22 @@ export function verifyEbookOtp({ email, canonicalEmail, code, ebookId }) {
 
   // Strict timing-safe comparison & max 3 tries (essential for 4-digit brute-force protection)
   const cleanCode = String(code || '').trim();
-  if (!/^\d{4}$/.test(cleanCode) || record.code !== cleanCode) {
+  const isFourDigits = /^\d{4}$/.test(cleanCode);
+  const codeMatches =
+    isFourDigits &&
+    crypto.timingSafeEqual(Buffer.from(record.code, 'utf8'), Buffer.from(cleanCode, 'utf8'));
+
+  if (!codeMatches) {
     record.attempts += 1;
     if (record.attempts >= 3) {
       activeOtpStore.delete(key);
+      const prevLock = verifyLockStore.get(key);
+      const failedCycles = prevLock && now < prevLock.windowResetAt ? prevLock.failedCycles + 1 : 1;
+      verifyLockStore.set(key, {
+        failedCycles,
+        windowResetAt: now + FIFTEEN_MINUTES_MS,
+        lockedUntil: failedCycles >= 2 ? now + FIFTEEN_MINUTES_MS : 0
+      });
       return { valid: false, message: 'Too many wrong OTP attempts. Code invalidated—please request a new code.' };
     }
     return {
@@ -291,7 +340,8 @@ export function verifyEbookOtp({ email, canonicalEmail, code, ebookId }) {
     };
   }
 
-  // Valid! Consume OTP cleanly
+  // Valid! Consume OTP & reset lock cleanly
   activeOtpStore.delete(key);
+  verifyLockStore.delete(key);
   return { valid: true, record };
 }

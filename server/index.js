@@ -35,6 +35,7 @@ import {
   checkAndRecordOtpSendRate,
   issueEbookOtp,
   verifyEbookOtp,
+  revokeEbookOtp,
   getCanonicalEmail
 } from './services/emailSecurityService.js';
 import {
@@ -59,8 +60,73 @@ const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1); // Resolve real client IP behind Cloudflare & Render
 const PORT = process.env.PORT || 5000;
-const JWT_SECRET = process.env.JWT_SECRET || 'ratumart_super_secret_jwt_key_2026';
+const JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(48).toString('hex');
 const MONGODB_URI = process.env.MONGODB_URI;
+
+const ALLOWED_CORS_ORIGINS = new Set([
+  'https://ratufresh.me',
+  'https://www.ratufresh.me',
+  'https://my-web-xrr5.onrender.com'
+]);
+
+const escapeRegex = (str = '') => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const deleteTempFileSafe = (filePath) => {
+  if (!filePath) return;
+  try { fs.unlinkSync(filePath); } catch {}
+};
+
+const ALLOWED_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
+const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+
+function isValidCoverUpload(file) {
+  if (!file) return false;
+  const ext = path.extname(file.originalname || '').toLowerCase();
+  const mime = String(file.mimetype || '').toLowerCase();
+  return ALLOWED_IMAGE_EXTS.has(ext) && ALLOWED_IMAGE_MIMES.has(mime);
+}
+
+function isValidPdfUpload(file) {
+  if (!file || !file.path) return false;
+  const ext = path.extname(file.originalname || '').toLowerCase();
+  const mime = String(file.mimetype || '').toLowerCase();
+  if (ext !== '.pdf' || (mime && mime !== 'application/pdf' && mime !== 'application/octet-stream')) {
+    return false;
+  }
+  try {
+    const fd = fs.openSync(file.path, 'r');
+    const buf = Buffer.alloc(5);
+    const bytesRead = fs.readSync(fd, buf, 0, 5, 0);
+    fs.closeSync(fd);
+    return bytesRead === 5 && buf.toString('utf8') === '%PDF-';
+  } catch {
+    return false;
+  }
+}
+
+function isSafePublicHttpUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl));
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+    const host = u.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '::1' ||
+      host.endsWith('.local') ||
+      host.startsWith('127.') ||
+      host.startsWith('10.') ||
+      host.startsWith('169.254.') ||
+      host.startsWith('192.168.') ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
+      host === '0.0.0.0'
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 if (!MONGODB_URI) {
   console.warn('⚠️ WARNING: MONGODB_URI environment variable is not defined!');
@@ -87,7 +153,16 @@ if (isCloudinaryConfigured) {
 // Hardened Security & Layer-7 DoS Protection Middleware
 app.use(securityHeadersMiddleware);
 app.use(cors({
-  origin: true,
+  origin: (origin, callback) => {
+    if (!origin) return callback(null, true); // Same-origin / server / curl calls without Origin header
+    if (
+      ALLOWED_CORS_ORIGINS.has(origin) ||
+      /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)
+    ) {
+      return callback(null, true);
+    }
+    return callback(new Error('Origin not allowed by CORS policy'), false);
+  },
   credentials: true
 }));
 app.use(cookieParser());
@@ -134,10 +209,10 @@ const requireAdmin = async (req, res, next) => {
   }
 };
 
-// Rate Limiter for OTP & Auth endpoints
+// Rate Limiter for OTP & Auth endpoints (uses anti-spoofing getClientIp)
 const rateLimitMap = new Map();
 const rateLimiter = (limit = 15, windowMs = 60 * 1000) => (req, res, next) => {
-  const ip = req.ip || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown';
+  const ip = getClientIp(req);
   const now = Date.now();
   const record = rateLimitMap.get(ip) || { count: 0, resetAt: now + windowMs };
 
@@ -169,11 +244,22 @@ if (!fs.existsSync(privatePdfDir)) {
   fs.mkdirSync(privatePdfDir, { recursive: true });
 }
 
-// Block direct access to any PDF under /uploads — cover images only!
+// Block direct access to PDFs and active-script/HTML/SVG files under /uploads — safe raster images only!
 app.use('/uploads', (req, res, next) => {
-  if (req.path.toLowerCase().endsWith('.pdf')) {
-    return res.status(403).json({ success: false, message: 'Direct PDF access is disabled. Email verification required.' });
+  const lp = req.path.toLowerCase();
+  if (
+    lp.endsWith('.pdf') ||
+    lp.endsWith('.html') ||
+    lp.endsWith('.htm') ||
+    lp.endsWith('.svg') ||
+    lp.endsWith('.js') ||
+    lp.endsWith('.mjs') ||
+    lp.endsWith('.xml') ||
+    lp.endsWith('.xhtml')
+  ) {
+    return res.status(403).json({ success: false, message: 'Direct access to this file type is disabled.' });
   }
+  res.setHeader('Content-Security-Policy', "default-src 'none'");
   next();
 }, express.static(uploadsDir));
 
@@ -483,7 +569,7 @@ async function seedInitialData() {
       await User.create({
         name: 'Ratu Store Admin',
         email: adminEmail,
-        password: 'localmart1234',
+        password: process.env.ADMIN_PASSWORD || 'localmart1234',
         phone: '+91 9955054109',
         role: 'admin',
         address: {
@@ -495,12 +581,13 @@ async function seedInitialData() {
           pincode: '835222'
         }
       });
-      console.log('✅ Default Admin User created in MongoDB: admin@ratumart.com (password: localmart1234)');
+      console.log('✅ Default Admin User created in MongoDB.');
     } else {
-      adminUser.password = 'localmart1234';
-      adminUser.role = 'admin';
-      await adminUser.save();
-      console.log('✅ Admin User password verified & updated in MongoDB: admin@ratumart.com (password: localmart1234)');
+      if (adminUser.role !== 'admin') {
+        adminUser.role = 'admin';
+        await adminUser.save();
+      }
+      console.log('✅ Admin User account verified in MongoDB.');
     }
 
     // Seed Global Free eBooks Collection if empty (Non-destructive to RatuMart data)
@@ -520,6 +607,46 @@ connectDB();
 
 // In-memory OTP storage for registration confirmation (keyed by lowercase email)
 const emailOtpStore = new Map();
+const adminLoginFailureMap = new Map();
+
+const legacyAuthVerifyLimiter = createRouteRateLimiter({
+  max: 6,
+  windowMs: 5 * 60 * 1000,
+  bucket: 'legacy_auth_otp_verify',
+  message: 'Too many verification attempts. Please wait 5 minutes.'
+});
+
+const adminPasswordLoginLimiter = createRouteRateLimiter({
+  max: 10,
+  windowMs: 15 * 60 * 1000,
+  bucket: 'auth_login_attempts',
+  message: 'Too many login attempts from your network. Please try again in 15 minutes.'
+});
+
+function verifyLegacyOtpEntry(cleanEmail, expectedType, rawCode) {
+  const rec = emailOtpStore.get(cleanEmail);
+  if (!rec || (expectedType && rec.type !== expectedType)) {
+    return { valid: false, message: 'No active verification code found or it has expired. Please request a new code.' };
+  }
+  if (Date.now() > rec.expiresAt) {
+    emailOtpStore.delete(cleanEmail);
+    return { valid: false, message: 'Verification code has expired. Please request a new code.' };
+  }
+  const cleanCode = typeof rawCode === 'string' ? rawCode.trim() : '';
+  const codeMatch =
+    cleanCode.length === rec.code.length &&
+    crypto.timingSafeEqual(Buffer.from(rec.code, 'utf8'), Buffer.from(cleanCode, 'utf8'));
+  if (!codeMatch) {
+    rec.attempts = (rec.attempts || 0) + 1;
+    if (rec.attempts >= 3) {
+      emailOtpStore.delete(cleanEmail);
+      return { valid: false, message: 'Too many incorrect code attempts. Please request a new verification code.' };
+    }
+    return { valid: false, message: `Incorrect verification code. ${3 - rec.attempts} attempt(s) remaining.` };
+  }
+  emailOtpStore.delete(cleanEmail);
+  return { valid: true, stored: rec };
+}
 
 // Store Location Center: Dandai Phutaltoli, Ratu, Ranchi - 835222
 const STORE_COORDS = {
@@ -621,11 +748,11 @@ app.get('/api/location/reverse-geocode', async (req, res) => {
 
 // ================= PASSWORDLESS OTP LOGIN & GEOFENCE AUTH ROUTES ================= //
 
-// A. Request Login OTP (by Phone Number OR Email)
-app.post('/api/auth/login-otp-request', rateLimiter(10, 60000), async (req, res) => {
+// A. Request Login OTP (by Phone Number OR Email — strictly disabled for Admin accounts)
+app.post('/api/auth/login-otp-request', rateLimiter(6, 60000), async (req, res) => {
   try {
-    const { identifier } = req.body;
-    if (!identifier || !identifier.trim()) {
+    const { identifier } = req.body || {};
+    if (typeof identifier !== 'string' || !identifier.trim()) {
       return res.status(400).json({ success: false, message: 'Please enter your Mobile Number or Email Address.' });
     }
 
@@ -639,7 +766,7 @@ app.post('/api/auth/login-otp-request', rateLimiter(10, 60000), async (req, res)
       if (phoneDigits.length < 10) {
         return res.status(400).json({ success: false, message: 'Please enter a valid 10-digit mobile number or email.' });
       }
-      user = await User.findOne({ phone: new RegExp(phoneDigits + '$') });
+      user = await User.findOne({ phone: new RegExp(escapeRegex(phoneDigits) + '$') });
     }
 
     if (!user) {
@@ -650,7 +777,14 @@ app.post('/api/auth/login-otp-request', rateLimiter(10, 60000), async (req, res)
       });
     }
 
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    if (user.role === 'admin') {
+      return res.status(403).json({
+        success: false,
+        message: 'Admin accounts require password sign-in.'
+      });
+    }
+
+    const code = String(crypto.randomInt(100000, 1000000));
     emailOtpStore.set(user.email, {
       code,
       userId: user._id,
@@ -658,10 +792,9 @@ app.post('/api/auth/login-otp-request', rateLimiter(10, 60000), async (req, res)
       email: user.email,
       phone: user.phone,
       type: 'LOGIN',
+      attempts: 0,
       expiresAt: Date.now() + 10 * 60 * 1000
     });
-
-    console.log(`🔑 [LOGIN OTP] User: ${user.name} (${user.email}) | Phone: ${user.phone} | Code: ${code}`);
 
     try {
       await sendEmailVerificationOtp({ email: user.email, name: user.name, code });
@@ -673,7 +806,6 @@ app.post('/api/auth/login-otp-request', rateLimiter(10, 60000), async (req, res)
 
     res.json({
       success: true,
-      email: user.email,
       maskedEmail,
       message: `Verification code sent to your registered email (${maskedEmail}).`
     });
@@ -683,44 +815,35 @@ app.post('/api/auth/login-otp-request', rateLimiter(10, 60000), async (req, res)
 });
 
 // B. Verify Login OTP
-app.post('/api/auth/login-otp-verify', async (req, res) => {
+app.post('/api/auth/login-otp-verify', legacyAuthVerifyLimiter, async (req, res) => {
   try {
-    const { email, code } = req.body;
-    if (!email || !code) {
+    const { email, code } = req.body || {};
+    if (typeof email !== 'string' || typeof code !== 'string' || !email.trim() || !code.trim()) {
       return res.status(400).json({ success: false, message: 'Please provide Email and 6-digit verification code.' });
     }
 
     const cleanEmail = email.trim().toLowerCase();
-    const stored = emailOtpStore.get(cleanEmail);
-
-    if (!stored || stored.type !== 'LOGIN') {
-      return res.status(400).json({ success: false, message: 'No active login code found or it has expired. Please request a new code.' });
+    const check = verifyLegacyOtpEntry(cleanEmail, 'LOGIN', code);
+    if (!check.valid) {
+      return res.status(400).json({ success: false, message: check.message });
     }
-
-    if (Date.now() > stored.expiresAt) {
-      emailOtpStore.delete(cleanEmail);
-      return res.status(400).json({ success: false, message: 'Verification code has expired. Please request a new code.' });
-    }
-
-    if (stored.code !== code.trim()) {
-      return res.status(400).json({ success: false, message: 'Incorrect verification code. Please check your email and try again.' });
-    }
-
-    emailOtpStore.delete(cleanEmail);
 
     const user = await User.findOne({ email: cleanEmail });
-    if (!user) {
-      return res.status(404).json({ success: false, message: 'User not found.' });
+    if (!user || user.role === 'admin') {
+      return res.status(403).json({ success: false, message: 'User not permitted for OTP login.' });
     }
 
     const token = jwt.sign({ id: user._id, email: user.email, role: user.role }, JWT_SECRET, { expiresIn: '90d' });
     setSessionCookie(res, token);
 
+    const safeUser = user.toObject();
+    delete safeUser.password;
+
     res.json({
       success: true,
       message: `Welcome back, ${user.name}! 🎉`,
       token,
-      user
+      user: safeUser
     });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -761,7 +884,7 @@ app.post('/api/auth/register-otp-request', async (req, res) => {
       }
     }
 
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    const code = String(crypto.randomInt(100000, 1000000));
     emailOtpStore.set(cleanEmail, {
       code,
       name: name.trim(),
@@ -774,10 +897,9 @@ app.post('/api/auth/register-otp-request', async (req, res) => {
         distanceKm
       },
       type: 'REGISTER',
+      attempts: 0,
       expiresAt: Date.now() + 10 * 60 * 1000
     });
-
-    console.log(`🔑 [REGISTER OTP] Name: ${name} | Email: ${cleanEmail} | Distance: ${distanceKm} km | Code: ${code}`);
 
     try {
       await sendEmailVerificationOtp({ email: cleanEmail, name: name.trim(), code });
@@ -796,30 +918,19 @@ app.post('/api/auth/register-otp-request', async (req, res) => {
 });
 
 // D. Verify Register OTP & Create Account
-app.post('/api/auth/register-otp-verify', async (req, res) => {
+app.post('/api/auth/register-otp-verify', legacyAuthVerifyLimiter, async (req, res) => {
   try {
-    const { email, code } = req.body;
-    if (!email || !code) {
+    const { email, code } = req.body || {};
+    if (typeof email !== 'string' || typeof code !== 'string' || !email.trim() || !code.trim()) {
       return res.status(400).json({ success: false, message: 'Please enter Email and 6-digit confirmation code.' });
     }
 
     const cleanEmail = email.trim().toLowerCase();
-    const stored = emailOtpStore.get(cleanEmail);
-
-    if (!stored || stored.type !== 'REGISTER') {
-      return res.status(400).json({ success: false, message: 'No pending registration code found or it has expired.' });
+    const check = verifyLegacyOtpEntry(cleanEmail, 'REGISTER', code);
+    if (!check.valid) {
+      return res.status(400).json({ success: false, message: check.message });
     }
-
-    if (Date.now() > stored.expiresAt) {
-      emailOtpStore.delete(cleanEmail);
-      return res.status(400).json({ success: false, message: 'Verification code has expired. Please request a new code.' });
-    }
-
-    if (stored.code !== code.trim()) {
-      return res.status(400).json({ success: false, message: 'Incorrect verification code. Please check your email.' });
-    }
-
-    emailOtpStore.delete(cleanEmail);
+    const stored = check.stored;
 
     const user = await User.create({
       name: stored.name,
@@ -838,11 +949,14 @@ app.post('/api/auth/register-otp-verify', async (req, res) => {
       await sendWelcomeNotification(user);
     } catch {}
 
+    const safeUser = user.toObject();
+    delete safeUser.password;
+
     res.status(201).json({
       success: true,
       message: `Account created successfully! Welcome, ${user.name}! 🎉`,
       token,
-      user
+      user: safeUser
     });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -852,10 +966,10 @@ app.post('/api/auth/register-otp-verify', async (req, res) => {
 // ================= EMAIL AUTHENTICATION ROUTES ================= //
 
 // 1. Send 6-Digit Email Confirmation Code
-app.post('/api/auth/send-otp', async (req, res) => {
+app.post('/api/auth/send-otp', rateLimiter(6, 60000), async (req, res) => {
   try {
-    const { name, email, phone } = req.body;
-    if (!name || !email || !phone) {
+    const { name, email, phone } = req.body || {};
+    if (typeof name !== 'string' || typeof email !== 'string' || typeof phone !== 'string' || !name.trim() || !email.trim() || !phone.trim()) {
       return res.status(400).json({ 
         success: false, 
         message: 'Please provide Full Name, Email Address, and Mobile Number.' 
@@ -871,16 +985,14 @@ app.post('/api/auth/send-otp', async (req, res) => {
       });
     }
 
-    // Generate random 6-digit verification code
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    const code = String(crypto.randomInt(100000, 1000000));
     emailOtpStore.set(cleanEmail, {
       code,
       name: name.trim(),
       phone: phone.trim(),
+      attempts: 0,
       expiresAt: Date.now() + 10 * 60 * 1000 // 10 minutes
     });
-
-    console.log(`🔑 [EMAIL OTP GENERATED] Email: ${cleanEmail} | Code: ${code} | Name: ${name} | Phone: ${phone}`);
 
     // Send confirmation email via Resend
     try {
@@ -899,10 +1011,10 @@ app.post('/api/auth/send-otp', async (req, res) => {
 });
 
 // 2. Verify Confirmation Code & Create New Account (Passwordless)
-app.post('/api/auth/verify-otp', async (req, res) => {
+app.post('/api/auth/verify-otp', legacyAuthVerifyLimiter, async (req, res) => {
   try {
-    const { email, code, name, phone } = req.body;
-    if (!email || !code) {
+    const { email, code, name, phone } = req.body || {};
+    if (typeof email !== 'string' || typeof code !== 'string' || !email.trim() || !code.trim()) {
       return res.status(400).json({ 
         success: false, 
         message: 'Please provide Email and the 6-digit confirmation code.' 
@@ -910,38 +1022,17 @@ app.post('/api/auth/verify-otp', async (req, res) => {
     }
 
     const cleanEmail = email.trim().toLowerCase();
-    const stored = emailOtpStore.get(cleanEmail);
-
-    if (!stored) {
-      return res.status(400).json({ 
-        success: false, 
-        message: 'No pending confirmation code found or it has expired. Please request a new code.' 
-      });
+    const check = verifyLegacyOtpEntry(cleanEmail, null, code);
+    if (!check.valid) {
+      return res.status(400).json({ success: false, message: check.message });
     }
-
-    if (Date.now() > stored.expiresAt) {
-      emailOtpStore.delete(cleanEmail);
-      return res.status(400).json({ 
-        success: false, 
-        message: 'Confirmation code has expired. Please request a new code.' 
-      });
-    }
-
-    if (stored.code !== code.trim()) {
-      return res.status(400).json({ 
-        success: false, 
-        message: 'Incorrect confirmation code! Please verify the code in your email.' 
-      });
-    }
-
-    // Code verified! Remove from pending store
-    emailOtpStore.delete(cleanEmail);
+    const stored = check.stored;
 
     // Create user without password
     const user = await User.create({
-      name: stored.name || name || 'Shopper',
+      name: stored.name || (typeof name === 'string' ? name : 'Shopper'),
       email: cleanEmail,
-      phone: stored.phone || phone || '',
+      phone: stored.phone || (typeof phone === 'string' ? phone : ''),
       password: '',
       address: null
     });
@@ -969,20 +1060,29 @@ app.post('/api/auth/verify-otp', async (req, res) => {
   }
 });
 
-// 3. Save User Delivery Address (Triggered right after signup)
+// 3. Save User Delivery Address (Authenticated owner or admin only)
 app.post('/api/auth/save-address', async (req, res) => {
   try {
-    const { email, address } = req.body;
-    if (!email || !address) {
+    const token = req.cookies?.ratumart_session || (req.headers.authorization && req.headers.authorization.split(' ')[1]);
+    if (!token) {
+      return res.status(401).json({ success: false, message: 'Authentication required.' });
+    }
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const { email, address } = req.body || {};
+    if (typeof email !== 'string' || !address || typeof address !== 'object') {
       return res.status(400).json({ success: false, message: 'Missing email or address details.' });
     }
 
     const cleanEmail = email.trim().toLowerCase();
+    if (decoded.role !== 'admin' && String(decoded.email || '').toLowerCase() !== cleanEmail) {
+      return res.status(403).json({ success: false, message: 'Forbidden: Cannot modify another account address.' });
+    }
+
     const user = await User.findOneAndUpdate(
       { email: cleanEmail },
       { address },
       { new: true }
-    );
+    ).select('-password');
 
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found.' });
@@ -995,29 +1095,33 @@ app.post('/api/auth/save-address', async (req, res) => {
       user
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(401).json({ success: false, message: 'Invalid or expired session.' });
   }
 });
 
 // 4. Register with Email (Fallback direct endpoint)
-app.post('/api/auth/register', async (req, res) => {
+app.post('/api/auth/register', rateLimiter(10, 60000), async (req, res) => {
   try {
-    const { name, email, password, phone } = req.body;
-    if (!name || !email || !phone) {
+    const { name, email, password, phone } = req.body || {};
+    if (typeof name !== 'string' || typeof email !== 'string' || typeof phone !== 'string' || !name.trim() || !email.trim() || !phone.trim()) {
       return res.status(400).json({ success: false, message: 'Please provide Full Name, Email, and Mobile Number.' });
     }
 
     const cleanEmail = email.trim().toLowerCase();
+    if (cleanEmail === 'admin@ratufresh.me' || cleanEmail === 'admin@ratumart.com') {
+      return res.status(403).json({ success: false, message: 'Reserved system email.' });
+    }
     const existing = await User.findOne({ email: cleanEmail });
     if (existing) {
       return res.status(400).json({ success: false, message: 'This email is already registered! Please login.' });
     }
 
     const user = await User.create({
-      name,
+      name: name.trim(),
       email: cleanEmail,
-      password: password || '',
-      phone: phone || '',
+      password: typeof password === 'string' ? password : '',
+      phone: phone.trim(),
+      role: 'customer',
       address: null
     });
 
@@ -1032,22 +1136,25 @@ app.post('/api/auth/register', async (req, res) => {
       console.warn('Welcome notification error:', notifErr.message);
     }
 
+    const safeUser = user.toObject();
+    delete safeUser.password;
+
     res.status(201).json({
       success: true,
       message: 'Account created successfully!',
       token,
-      user
+      user: safeUser
     });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
 });
 
-// 5. Login with Email + Password or Email OTP (Rate Limited)
-app.post('/api/auth/login', rateLimiter(15, 60000), async (req, res) => {
+// 5. Login with Email + Password (Strictly Password-Only for Admin; Brute-Force Protected)
+app.post('/api/auth/login', adminPasswordLoginLimiter, async (req, res) => {
   try {
-    const { email, password, code } = req.body;
-    if (!email) {
+    const { email, password, code } = req.body || {};
+    if (typeof email !== 'string' || !email.trim()) {
       return res.status(400).json({ success: false, message: 'Please enter your email address.' });
     }
 
@@ -1055,30 +1162,52 @@ app.post('/api/auth/login', rateLimiter(15, 60000), async (req, res) => {
     if (cleanEmail === 'admin@ratufresh.me') {
       cleanEmail = 'admin@ratumart.com';
     }
-    const user = await User.findOne({ email: cleanEmail });
-    if (!user) {
-      return res.status(401).json({ success: false, message: 'No account found with this email. Please create a new account.' });
+
+    // Check per-account brute-force lock
+    const now = Date.now();
+    const failRec = adminLoginFailureMap.get(cleanEmail);
+    if (failRec?.lockedUntil && now < failRec.lockedUntil) {
+      const waitMin = Math.max(1, Math.ceil((failRec.lockedUntil - now) / 60000));
+      return res.status(429).json({
+        success: false,
+        message: `Too many wrong password attempts. Account temporarily locked for ${waitMin} minute(s).`
+      });
     }
 
-    // If logging in with password (e.g. Admin or legacy users)
-    if (password) {
+    const user = await User.findOne({ email: cleanEmail });
+    if (!user) {
+      return res.status(401).json({ success: false, message: 'Invalid credentials. Please check and try again.' });
+    }
+
+    // Strict Security: Admin accounts MUST sign in via verified password only (zero OTP bypass!)
+    if (user.role === 'admin' && (typeof password !== 'string' || !password)) {
+      return res.status(401).json({ success: false, message: 'Admin password is required.' });
+    }
+
+    if (typeof password === 'string' && password.length > 0) {
       const isMatch = await user.comparePassword(password);
       if (!isMatch) {
+        const nextCount = (failRec && now - failRec.lastAt < 15 * 60 * 1000 ? failRec.count : 0) + 1;
+        adminLoginFailureMap.set(cleanEmail, {
+          count: nextCount,
+          lastAt: now,
+          lockedUntil: nextCount >= 8 ? now + 15 * 60 * 1000 : 0
+        });
         return res.status(401).json({ success: false, message: 'Invalid password. Please check and try again.' });
       }
-    } else if (code) {
-      const stored = emailOtpStore.get(cleanEmail);
-      if (!stored || stored.code !== code.trim()) {
-        return res.status(401).json({ success: false, message: 'Invalid or expired confirmation code.' });
+      adminLoginFailureMap.delete(cleanEmail);
+    } else if (typeof code === 'string' && code.length > 0) {
+      const check = verifyLegacyOtpEntry(cleanEmail, null, code);
+      if (!check.valid) {
+        return res.status(401).json({ success: false, message: check.message });
       }
-      emailOtpStore.delete(cleanEmail);
     } else {
-      // Send login OTP if no password provided
-      const loginCode = Math.floor(100000 + Math.random() * 900000).toString();
+      const loginCode = String(crypto.randomInt(100000, 1000000));
       emailOtpStore.set(cleanEmail, {
         code: loginCode,
         name: user.name,
         phone: user.phone,
+        attempts: 0,
         expiresAt: Date.now() + 10 * 60 * 1000
       });
       try {
@@ -1350,12 +1479,15 @@ app.get('/api/products', async (req, res) => {
       filter.price = { $lte: Number(maxPrice) };
     }
 
-    if (search) {
-      filter.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { brand: { $regex: search, $options: 'i' } },
-        { description: { $regex: search, $options: 'i' } }
-      ];
+    if (search && typeof search === 'string') {
+      const safeSearch = escapeRegex(search.trim().slice(0, 80));
+      if (safeSearch) {
+        filter.$or = [
+          { name: { $regex: safeSearch, $options: 'i' } },
+          { brand: { $regex: safeSearch, $options: 'i' } },
+          { description: { $regex: safeSearch, $options: 'i' } }
+        ];
+      }
     }
 
     let sortObj = { createdAt: -1 };
@@ -1434,17 +1566,29 @@ app.post('/api/products', requireAdmin, async (req, res) => {
   }
 });
 
-// PUT & PATCH /api/products/:id (Admin Session Protected)
+// PUT & PATCH /api/products/:id (Admin Session Protected + Strict Field Whitelist)
 const handleProductUpdate = async (req, res) => {
   try {
-    const body = req.body;
-    if (body.price && body.originalPrice) {
-      const p = Number(body.price);
-      const op = Number(body.originalPrice);
-      body.discount = op > p ? Math.round(((op - p) / op) * 100) : 0;
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid product ID.' });
+    }
+    const ALLOWED_FIELDS = [
+      'name', 'brand', 'category', 'audience', 'price', 'originalPrice',
+      'discount', 'rating', 'ratingCount', 'assured', 'tag', 'image',
+      'images', 'sizes', 'colors', 'fabric', 'fit', 'washCare',
+      'stockLeft', 'deliveryDays', 'description'
+    ];
+    const updatePayload = {};
+    for (const key of ALLOWED_FIELDS) {
+      if (req.body?.[key] !== undefined) updatePayload[key] = req.body[key];
+    }
+    if (updatePayload.price !== undefined && updatePayload.originalPrice !== undefined) {
+      const p = Number(updatePayload.price);
+      const op = Number(updatePayload.originalPrice);
+      updatePayload.discount = op > p ? Math.round(((op - p) / op) * 100) : 0;
     }
 
-    const updated = await Product.findByIdAndUpdate(req.params.id, body, { new: true });
+    const updated = await Product.findByIdAndUpdate(req.params.id, { $set: updatePayload }, { new: true });
     res.json({ success: true, product: updated });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -1469,6 +1613,10 @@ app.post('/api/upload', requireAdmin, upload.single('photo'), async (req, res) =
   try {
     if (!req.file) {
       return res.status(400).json({ success: false, message: 'No photo selected' });
+    }
+    if (!isValidCoverUpload(req.file)) {
+      deleteTempFileSafe(req.file.path);
+      return res.status(400).json({ success: false, message: 'Only JPG, PNG, WebP, or GIF images are allowed.' });
     }
 
     // Check if Cloudinary is configured (either from startup or dynamically provided)
@@ -1547,21 +1695,11 @@ app.get('/api/orders', async (req, res) => {
 
       const conditions = [];
       if (userEmail) conditions.push({ customerEmail: userEmail });
-      if (userPhone) conditions.push({ customerPhone: new RegExp(userPhone + '$') });
-
-      filter = conditions.length > 0 ? { $or: conditions } : { _id: null };
-    } else if (phone || email) {
-      // Guest query with explicit matching parameter
-      const phoneDigits = phone ? phone.replace(/\D/g, '').slice(-10) : '';
-      const cleanEmail = email ? email.toLowerCase().trim() : '';
-
-      const conditions = [];
-      if (cleanEmail) conditions.push({ customerEmail: cleanEmail });
-      if (phoneDigits) conditions.push({ customerPhone: new RegExp(phoneDigits + '$') });
+      if (userPhone) conditions.push({ customerPhone: new RegExp(escapeRegex(userPhone) + '$') });
 
       filter = conditions.length > 0 ? { $or: conditions } : { _id: null };
     } else {
-      // Unauthenticated caller with no identifiers gets empty array
+      // Unauthenticated callers cannot query other people's order PII by phone/email
       return res.json({ success: true, count: 0, orders: [] });
     }
 
@@ -1837,9 +1975,9 @@ app.delete('/api/customers/:id', requireAdmin, async (req, res) => {
   }
 });
 
-// ================= DASHBOARD STATS ================= //
+// ================= DASHBOARD STATS (Admin Protected) ================= //
 
-app.get('/api/stats', async (req, res) => {
+app.get('/api/stats', requireAdmin, async (req, res) => {
   try {
     const orders = await Order.find();
     const totalRevenue = orders.reduce((acc, o) => acc + (o.totalAmount || 0), 0);
@@ -1859,9 +1997,9 @@ app.get('/api/stats', async (req, res) => {
   }
 });
 
-// ================= NOTIFICATIONS LOGS & TEST ================= //
+// ================= NOTIFICATIONS LOGS & TEST (Admin Protected) ================= //
 
-app.get('/api/notifications', (req, res) => {
+app.get('/api/notifications', requireAdmin, (req, res) => {
   try {
     const logs = getNotificationLogs();
     res.json({ success: true, count: logs.length, notifications: logs });
@@ -1870,8 +2008,8 @@ app.get('/api/notifications', (req, res) => {
   }
 });
 
-// Test Notification Dispatch Endpoint (OneSignal Push + Resend Email)
-app.post('/api/notifications/test', async (req, res) => {
+// Test Notification Dispatch Endpoint (Admin Protected)
+app.post('/api/notifications/test', requireAdmin, async (req, res) => {
   try {
     const { title = '🎉 Test Alert from RatuMart', message = 'Testing OneSignal & Resend integration!', email } = req.body;
     
@@ -1925,12 +2063,13 @@ const buildSlug = (title = '') =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '') || `edition-${Date.now()}`;
 
-// Sanitize eBook before returning publicly (NEVER leak raw pdfUrl publicly!)
+// Sanitize eBook before returning publicly (NEVER leak raw pdfUrl OR full chapters text without OTP!)
 const sanitizePublicEbook = (doc, isAdminCaller = false) => {
   const obj = typeof doc?.toJSON === 'function' ? doc.toJSON() : { ...doc };
   const hasCustomPdf = Boolean(obj.pdfUrl);
   if (!isAdminCaller) {
     delete obj.pdfUrl;
+    delete obj.chapters;
   }
   obj.hasCustomPdf = hasCustomPdf;
   return obj;
@@ -2002,13 +2141,16 @@ app.get('/api/ebooks', async (req, res) => {
     if (category && category !== 'All Editions' && category !== 'all') {
       filter.category = category;
     }
-    if (search) {
-      filter.$or = [
-        { title: { $regex: search, $options: 'i' } },
-        { subtitle: { $regex: search, $options: 'i' } },
-        { author: { $regex: search, $options: 'i' } },
-        { description: { $regex: search, $options: 'i' } }
-      ];
+    if (search && typeof search === 'string') {
+      const safeSearch = escapeRegex(search.trim().slice(0, 80));
+      if (safeSearch) {
+        filter.$or = [
+          { title: { $regex: safeSearch, $options: 'i' } },
+          { subtitle: { $regex: safeSearch, $options: 'i' } },
+          { author: { $regex: safeSearch, $options: 'i' } },
+          { description: { $regex: safeSearch, $options: 'i' } }
+        ];
+      }
     }
 
     let sortObj = { featured: -1, downloadCount: -1, createdAt: -1 };
@@ -2033,8 +2175,8 @@ app.post('/api/ebooks/request-otp', async (req, res) => {
     }
     const ip = getClientIp(req);
 
-    if (!ebookId) {
-      return res.status(400).json({ success: false, message: 'Book selection is required.' });
+    if (typeof ebookId !== 'string' || !ebookId.trim() || typeof email !== 'string') {
+      return res.status(400).json({ success: false, message: 'Valid email and book selection are required.' });
     }
 
     const emailCheck = await validateRealEmail(email);
@@ -2042,8 +2184,8 @@ app.post('/api/ebooks/request-otp', async (req, res) => {
       return res.status(400).json({ success: false, message: emailCheck.message });
     }
 
-    const ebook = await resolveEbookByIdOrSlug(ebookId);
-    if (!ebook) {
+    const ebook = await resolveEbookByIdOrSlug(ebookId.trim());
+    if (!ebook || ebook.published === false) {
       return res.status(404).json({ success: false, message: 'Selected eBook could not be found.' });
     }
 
@@ -2092,6 +2234,13 @@ app.post('/api/ebooks/request-otp', async (req, res) => {
 
     if (!mailResult.success) {
       console.warn('⚠️ OTP send note:', mailResult.error);
+      if (process.env.RESEND_API_KEY) {
+        revokeEbookOtp({ email: emailCheck.email, canonicalEmail: emailCheck.canonicalEmail });
+        return res.status(502).json({
+          success: false,
+          message: 'Could not deliver OTP email right now. Please check your email address and try again.'
+        });
+      }
     }
 
     res.json({
@@ -2118,13 +2267,17 @@ app.post('/api/ebooks/verify-otp', otpVerifyIpLimiter, async (req, res) => {
     const { email, code, ebookId, trafficSource = 'Direct', utmCampaign = '' } = req.body || {};
     const ip = getClientIp(req);
 
+    if (typeof email !== 'string' || typeof code !== 'string' || typeof ebookId !== 'string') {
+      return res.status(400).json({ success: false, message: 'Invalid verification payload.' });
+    }
+
     const emailCheck = await validateRealEmail(email);
     if (!emailCheck.valid) {
       return res.status(400).json({ success: false, message: emailCheck.message });
     }
 
-    const ebook = await resolveEbookByIdOrSlug(ebookId);
-    if (!ebook) {
+    const ebook = await resolveEbookByIdOrSlug(ebookId.trim());
+    if (!ebook || ebook.published === false) {
       return res.status(404).json({ success: false, message: 'Selected eBook could not be found.' });
     }
     const targetEbookId = ebook._id ? ebook._id.toString() : ebook.id;
@@ -2246,7 +2399,7 @@ app.get('/api/ebooks/protected-download', pdfConcurrencyGuard(15), async (req, r
     tokenState.hits += 1;
 
     const ebook = await resolveEbookByIdOrSlug(decoded.ebookId);
-    if (!ebook) {
+    if (!ebook || ebook.published === false) {
       return res.status(404).json({ success: false, message: 'eBook not found.' });
     }
 
@@ -2310,10 +2463,10 @@ app.get('/api/ebooks/protected-download', pdfConcurrencyGuard(15), async (req, r
       }
     }
 
-    // Proxy any external non-Cloudinary PDF URL cleanly
-    if (ebook.pdfUrl && ebook.pdfUrl.startsWith('http')) {
+    // Proxy external non-Cloudinary HTTPS/HTTP URLs only if safe public internet host (SSRF guard)
+    if (ebook.pdfUrl && isSafePublicHttpUrl(ebook.pdfUrl)) {
       try {
-        const pdfRes = await fetch(ebook.pdfUrl);
+        const pdfRes = await fetch(ebook.pdfUrl, { signal: AbortSignal.timeout(15000) });
         if (pdfRes.ok) {
           const arrayBuf = await pdfRes.arrayBuffer();
           res.setHeader('Content-Type', 'application/pdf');
@@ -2331,10 +2484,14 @@ app.get('/api/ebooks/protected-download', pdfConcurrencyGuard(15), async (req, r
   }
 });
 
-// 5. POST /api/ebooks/upload-cover — Admin Cover Upload (Cloudinary / Local)
+// 5. POST /api/ebooks/upload-cover — Admin Cover Upload (Cloudinary / Local, Safe Raster Images Only)
 app.post('/api/ebooks/upload-cover', requireAdmin, upload.single('file'), async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ success: false, message: 'No image file uploaded.' });
+    if (!isValidCoverUpload(req.file) || req.file.size > 10 * 1024 * 1024) {
+      deleteTempFileSafe(req.file.path);
+      return res.status(400).json({ success: false, message: 'Invalid cover image. Upload JPG, PNG, WebP, or GIF under 10 MB.' });
+    }
 
     const hasCloud = Boolean(
       process.env.CLOUDINARY_CLOUD_NAME &&
@@ -2370,6 +2527,10 @@ app.post('/api/ebooks/upload-cover', requireAdmin, upload.single('file'), async 
 app.post('/api/ebooks/upload-pdf', requireAdmin, upload.single('file'), async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ success: false, message: 'No PDF file selected.' });
+    if (!isValidPdfUpload(req.file)) {
+      deleteTempFileSafe(req.file.path);
+      return res.status(400).json({ success: false, message: 'Invalid PDF file. Please upload a real .pdf document.' });
+    }
 
     const hasCloud = Boolean(
       process.env.CLOUDINARY_CLOUD_NAME &&
@@ -2430,11 +2591,11 @@ app.post('/api/ebooks/upload-pdf', requireAdmin, upload.single('file'), async (r
   }
 });
 
-// 7. GET /api/ebooks/:id — Single eBook details (pdfUrl strictly hidden)
+// 7. GET /api/ebooks/:id — Single eBook details (pdfUrl, chapters & unpublished strictly hidden)
 app.get('/api/ebooks/:id', async (req, res) => {
   try {
     const ebook = await resolveEbookByIdOrSlug(req.params.id);
-    if (!ebook) {
+    if (!ebook || ebook.published === false) {
       return res.status(404).json({ success: false, message: 'Edition not found.' });
     }
     res.json({ success: true, ebook: sanitizePublicEbook(ebook, false) });
@@ -2501,17 +2662,34 @@ app.post('/api/ebooks', requireAdmin, async (req, res) => {
   }
 });
 
-// 10. PUT / PATCH /api/ebooks/:id — Update eBook (Admin Protected)
+// 10. PUT / PATCH /api/ebooks/:id — Update eBook (Admin Protected + Strict Field Whitelist)
 const handleEbookUpdate = async (req, res) => {
   try {
-    const b = { ...req.body };
-    if (b.featured === true) {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid eBook ID.' });
+    }
+    const raw = req.body || {};
+    const ALLOWED_EBOOK_FIELDS = [
+      'title', 'subtitle', 'author', 'category', 'coverImage', 'accentColor',
+      'pdfUrl', 'description', 'keyTakeaways', 'tableOfContents', 'chapters',
+      'pageCount', 'readingTime', 'fileSize', 'language', 'edition',
+      'compareAtValue', 'featured', 'hideOverlayText', 'published'
+    ];
+    const updatePayload = {};
+    for (const key of ALLOWED_EBOOK_FIELDS) {
+      if (raw[key] !== undefined) updatePayload[key] = raw[key];
+    }
+    if (typeof updatePayload.keyTakeaways === 'string') {
+      updatePayload.keyTakeaways = updatePayload.keyTakeaways.split('\n').map(s => s.trim()).filter(Boolean);
+    }
+    if (updatePayload.featured === true) {
       await Ebook.updateMany({ _id: { $ne: req.params.id } }, { $set: { featured: false } });
     }
-    if (typeof b.keyTakeaways === 'string') {
-      b.keyTakeaways = b.keyTakeaways.split('\n').map(s => s.trim()).filter(Boolean);
-    }
-    const ebook = await Ebook.findByIdAndUpdate(req.params.id, b, { returnDocument: 'after' });
+    const ebook = await Ebook.findByIdAndUpdate(
+      req.params.id,
+      { $set: updatePayload },
+      { returnDocument: 'after' }
+    );
     if (!ebook) return res.status(404).json({ success: false, message: 'eBook not found.' });
     res.json({ success: true, ebook });
   } catch (err) {
@@ -2524,6 +2702,9 @@ app.patch('/api/ebooks/:id', requireAdmin, handleEbookUpdate);
 // 11. DELETE /api/ebooks/:id — Delete eBook (Admin Protected)
 app.delete('/api/ebooks/:id', requireAdmin, async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid eBook ID.' });
+    }
     await Ebook.findByIdAndDelete(req.params.id);
     res.json({ success: true, message: 'eBook deleted permanently.' });
   } catch (err) {
@@ -2551,15 +2732,32 @@ app.get('/api/site-config', async (req, res) => {
 
 app.put('/api/site-config', requireAdmin, async (req, res) => {
   try {
-    const { downloadRule, dailyOtpLimit, gaMeasurementId, contactEmail } = req.body;
+    const { downloadRule, dailyOtpLimit, gaMeasurementId, contactEmail } = req.body || {};
+    const updateSet = {};
+    if (downloadRule === 'strict' || downloadRule === 'multi') {
+      updateSet.downloadRule = downloadRule;
+    }
+    if (dailyOtpLimit !== undefined && !isNaN(Number(dailyOtpLimit))) {
+      updateSet.dailyOtpLimit = Math.min(50, Math.max(1, Math.round(Number(dailyOtpLimit))));
+    }
+    if (typeof gaMeasurementId === 'string') {
+      const cleanGa = gaMeasurementId.trim();
+      if (cleanGa !== '' && !/^G-[A-Z0-9]{4,20}$/i.test(cleanGa)) {
+        return res.status(400).json({ success: false, message: 'Invalid Google Analytics ID (expected G-XXXXXXXXXX).' });
+      }
+      updateSet.gaMeasurementId = cleanGa;
+    }
+    if (typeof contactEmail === 'string' && contactEmail.trim()) {
+      const cleanContact = contactEmail.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanContact)) {
+        return res.status(400).json({ success: false, message: 'Invalid contact email format.' });
+      }
+      updateSet.contactEmail = cleanContact;
+    }
+
     const cfg = await SiteConfig.findOneAndUpdate(
       { key: 'main' },
-      {
-        ...(downloadRule === 'strict' || downloadRule === 'multi' ? { downloadRule } : {}),
-        ...(dailyOtpLimit ? { dailyOtpLimit: Math.max(1, Number(dailyOtpLimit)) } : {}),
-        ...(gaMeasurementId !== undefined ? { gaMeasurementId: String(gaMeasurementId).trim() } : {}),
-        ...(contactEmail ? { contactEmail: String(contactEmail).trim() } : {})
-      },
+      { $set: updateSet },
       { upsert: true, returnDocument: 'after' }
     );
     res.json({ success: true, config: cfg });
@@ -2627,7 +2825,14 @@ app.get('/api/download-logs', requireAdmin, async (req, res) => {
 app.get('/api/download-logs/export', requireAdmin, async (req, res) => {
   try {
     const logs = await DownloadLog.find().sort({ createdAt: -1 });
-    const escapeCsv = (val) => `"${String(val || '').replace(/"/g, '""')}"`;
+    // Escape quotes AND neutralize Excel formula injection (=, +, -, @, tab, CR)
+    const escapeCsv = (val) => {
+      let str = String(val ?? '');
+      if (/^[=+\-@\t\r]/.test(str)) {
+        str = `'${str}`;
+      }
+      return `"${str.replace(/"/g, '""')}"`;
+    };
 
     const header = ['Email ID', 'Downloaded Book Name', 'Traffic Source', 'Campaign', 'Date & Time (UTC)'].join(',');
     const rows = logs.map((log) =>

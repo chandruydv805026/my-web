@@ -28,13 +28,55 @@ setInterval(() => {
   }
 }, 5 * ONE_MINUTE_MS).unref();
 
+// Official Cloudflare IPv4 CIDRs (so direct requests to Render cannot spoof CF-Connecting-IP)
+const CLOUDFLARE_IPV4_CIDRS = [
+  ['173.245.48.0', 20], ['103.21.244.0', 22], ['103.22.200.0', 22], ['103.31.4.0', 22],
+  ['141.101.64.0', 18], ['108.162.192.0', 18], ['190.93.240.0', 20], ['188.114.96.0', 20],
+  ['197.234.240.0', 22], ['198.41.128.0', 17], ['162.158.0.0', 15], ['104.16.0.0', 13],
+  ['104.24.0.0', 14], ['172.64.0.0', 13], ['131.0.72.0', 22]
+];
+
+const CLOUDFLARE_IPV6_PREFIXES = [
+  '2400:cb00:', '2606:4700:', '2803:f800:', '2405:b500:', '2405:8100:', '2a06:98c0:', '2c0f:f248:'
+];
+
+function ipv4ToInt(ip) {
+  const parts = ip.split('.');
+  if (parts.length !== 4) return null;
+  let num = 0;
+  for (const part of parts) {
+    const n = Number(part);
+    if (!Number.isInteger(n) || n < 0 || n > 255) return null;
+    num = (num << 8) | n;
+  }
+  return num >>> 0;
+}
+
+function isCloudflareProxyIp(rawIp = '') {
+  const ip = String(rawIp).trim().replace(/^::ffff:/, '').toLowerCase();
+  const v4 = ipv4ToInt(ip);
+  if (v4 !== null) {
+    for (const [base, prefixLen] of CLOUDFLARE_IPV4_CIDRS) {
+      const baseInt = ipv4ToInt(base);
+      const mask = prefixLen === 0 ? 0 : (~0 << (32 - prefixLen)) >>> 0;
+      if ((v4 & mask) === (baseInt & mask)) return true;
+    }
+    return false;
+  }
+  return CLOUDFLARE_IPV6_PREFIXES.some((prefix) => ip.startsWith(prefix));
+}
+
 /**
- * Extracts real visitor IP behind Cloudflare & Render proxies
+ * Extracts real visitor IP behind Cloudflare & Render proxies.
+ * Trusts CF-Connecting-IP ONLY when peer req.ip actually belongs to Cloudflare (prevents header spoofing).
  */
 export function getClientIp(req) {
+  const peerIp = String(req.ip || req.socket?.remoteAddress || 'unknown').trim().replace(/^::ffff:/, '');
   const cfIp = req.headers['cf-connecting-ip'];
-  const raw = cfIp || req.ip || req.headers['x-forwarded-for']?.split(',')[0] || req.socket?.remoteAddress || 'unknown';
-  return String(raw).trim().replace(/^::ffff:/, '').slice(0, 64);
+  if (cfIp && req.headers['cf-ray'] && isCloudflareProxyIp(peerIp)) {
+    return String(cfIp).split(',')[0].trim().replace(/^::ffff:/, '').slice(0, 64);
+  }
+  return peerIp.slice(0, 64) || 'unknown';
 }
 
 /**
@@ -43,9 +85,14 @@ export function getClientIp(req) {
 export function securityHeadersMiddleware(req, res, next) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-DNS-Prefetch-Control', 'off');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   next();
 }
 
