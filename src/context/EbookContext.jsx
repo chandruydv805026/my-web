@@ -1,5 +1,4 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { FALLBACK_EBOOKS } from '../data/ebooksFallback';
 
 const EbookContext = createContext();
 
@@ -60,8 +59,8 @@ export const EbookProvider = ({ children }) => {
 
   const isAdminMode = currentRoute === '/admin';
 
-  // Catalog & Filtering State
-  const [ebooks, setEbooks] = useState(FALLBACK_EBOOKS);
+  // Catalog & Filtering State (strictly real MongoDB ebooks — never resurrect sample items)
+  const [ebooks, setEbooks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedCategory, setSelectedCategory] = useState('All Editions');
   const [searchTerm, setSearchTerm] = useState('');
@@ -398,11 +397,11 @@ export const EbookProvider = ({ children }) => {
     try {
       const res = await fetch(`/api/ebooks${includeAll ? '?all=true' : ''}`, { credentials: 'include' });
       const data = await res.json();
-      if (data.success && Array.isArray(data.ebooks) && data.ebooks.length > 0) {
+      if (data.success && Array.isArray(data.ebooks)) {
         setEbooks(data.ebooks);
       }
     } catch {
-      // Fallback already populated cleanly
+      // Keep current catalog state cleanly on transient error
     } finally {
       setLoading(false);
     }
@@ -461,7 +460,7 @@ export const EbookProvider = ({ children }) => {
   }, [ebooks, selectedCategory, searchTerm]);
 
   const featuredBook = useMemo(() => {
-    return ebooks.find((b) => b.featured && b.published !== false) || ebooks[0] || FALLBACK_EBOOKS[0];
+    return ebooks.find((b) => b.featured && b.published !== false) || ebooks.find((b) => b.published !== false) || null;
   }, [ebooks]);
 
   const openBookDetails = useCallback((book) => {

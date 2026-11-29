@@ -28,7 +28,6 @@ import Subscriber from './models/Subscriber.js';
 import DownloadLog from './models/DownloadLog.js';
 import TrafficVisit from './models/TrafficVisit.js';
 import SiteConfig from './models/SiteConfig.js';
-import { SEED_EBOOKS } from './data/seedEbooks.js';
 import { streamGeneratedEbookPdf } from './services/ebookPdfService.js';
 import {
   validateRealEmail,
@@ -590,12 +589,7 @@ async function seedInitialData() {
       console.log('✅ Admin User account verified in MongoDB.');
     }
 
-    // Seed Global Free eBooks Collection if empty (Non-destructive to RatuMart data)
-    const ebookCount = await Ebook.countDocuments();
-    if (ebookCount === 0) {
-      await Ebook.insertMany(SEED_EBOOKS);
-      console.log(`📚 Seeded ${SEED_EBOOKS.length} flagship Free Digital Editions in MongoDB.`);
-    }
+    console.log('ℹ️ eBook auto-seeding disabled — keeping real MongoDB catalog only.');
 
   } catch (err) {
     console.error('Seeding error:', err.message);
@@ -2084,14 +2078,9 @@ setInterval(() => {
   }
 }, 5 * 60 * 1000).unref();
 
-// Helper to resolve eBook by ObjectId, slug, or seed fallback
+// Helper to resolve eBook by ObjectId or slug (strictly real MongoDB records — no sample resurrection)
 async function resolveEbookByIdOrSlug(param) {
   if (!param) return null;
-  if (String(param).startsWith('seed-')) {
-    const idx = Number(String(param).replace('seed-', '')) - 1;
-    const item = SEED_EBOOKS[idx];
-    return item ? { ...item, id: param } : null;
-  }
   if (mongoose.connection.readyState === 1) {
     if (mongoose.Types.ObjectId.isValid(param)) {
       const found = await Ebook.findById(param);
@@ -2130,8 +2119,7 @@ app.get('/api/ebooks', async (req, res) => {
     }
 
     if (mongoose.connection.readyState !== 1) {
-      const fallback = SEED_EBOOKS.map((b, i) => sanitizePublicEbook({ ...b, id: `seed-${i + 1}` }, isAdminCaller));
-      return res.json({ success: true, count: fallback.length, ebooks: fallback });
+      return res.json({ success: true, count: 0, ebooks: [] });
     }
 
     const filter = {};

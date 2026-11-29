@@ -4,7 +4,8 @@ import { useEbooks } from '../context/EbookContext';
 import Book3DCover from './Book3DCover';
 
 export default function HeroEditorial() {
-  const { featuredBook, openBookDetails, openDownloadGate, ebooks } = useEbooks();
+  const { featuredBook, openBookDetails, openDownloadGate, ebooks, loading } = useEbooks();
+  const publishedCount = ebooks.filter((b) => b.published !== false).length;
 
   const scrollToShelf = () => {
     document.getElementById('library-shelf')?.scrollIntoView({ behavior: 'smooth' });
@@ -43,7 +44,7 @@ export default function HeroEditorial() {
                 onClick={scrollToShelf}
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-full bg-[#0F172A] hover:bg-slate-800 text-white text-sm font-semibold shadow-md transition active:scale-95 cursor-pointer"
               >
-                <span>Browse {ebooks.filter(b => b.published !== false).length} Free eBooks</span>
+                <span>{publishedCount > 0 ? `Browse ${publishedCount} Free eBooks` : 'Explore Free Library'}</span>
                 <ArrowDown className="w-4 h-4" />
               </button>
 
@@ -74,34 +75,53 @@ export default function HeroEditorial() {
 
           {/* Right Bright Cream Showcase Card */}
           <div className="lg:col-span-5 flex justify-center">
-            <div className="w-full max-w-sm bg-white rounded-[28px] border border-stone-200/90 p-7 shadow-xl shadow-stone-900/5 flex flex-col items-center text-center">
-              <span className="font-mono-meta text-[10px] uppercase tracking-[0.2em] text-amber-800 bg-amber-50 border border-amber-200/80 px-2.5 py-1 rounded-full font-semibold mb-5">
-                Featured Free Edition
-              </span>
+            {loading ? (
+              <div className="w-full max-w-sm bg-white rounded-[28px] border border-stone-200/90 p-7 shadow-xl shadow-stone-900/5 h-80 animate-pulse flex flex-col items-center justify-center">
+                <div className="w-32 h-44 bg-stone-100 rounded-xl" />
+                <div className="w-40 h-4 bg-stone-100 rounded mt-5" />
+              </div>
+            ) : featuredBook ? (
+              <div className="w-full max-w-sm bg-white rounded-[28px] border border-stone-200/90 p-7 shadow-xl shadow-stone-900/5 flex flex-col items-center text-center">
+                <span className="font-mono-meta text-[10px] uppercase tracking-[0.2em] text-amber-800 bg-amber-50 border border-amber-200/80 px-2.5 py-1 rounded-full font-semibold mb-5">
+                  Featured Free Edition
+                </span>
 
-              <Book3DCover
-                book={featuredBook}
-                size="modal"
-                onClick={() => openBookDetails(featuredBook)}
-              />
+                <Book3DCover
+                  book={featuredBook}
+                  size="modal"
+                  onClick={() => openBookDetails(featuredBook)}
+                />
 
-              <div className="mt-6 space-y-1.5">
-                <h2 className="font-serif-editorial text-xl font-semibold text-[#0F172A]">
-                  {featuredBook?.title}
+                <div className="mt-6 space-y-1.5">
+                  <h2 className="font-serif-editorial text-xl font-semibold text-[#0F172A]">
+                    {featuredBook?.title}
+                  </h2>
+                  <p className="text-xs text-stone-500">
+                    {featuredBook?.pageCount || 96} Pages &bull; Instant Printable PDF
+                  </p>
+                </div>
+
+                <button
+                  onClick={() => openDownloadGate(featuredBook)}
+                  className="mt-5 w-full inline-flex items-center justify-center gap-2 py-3 px-5 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-semibold transition cursor-pointer active:scale-95"
+                >
+                  <Download className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Download Free PDF</span>
+                </button>
+              </div>
+            ) : (
+              <div className="w-full max-w-sm bg-white rounded-[28px] border border-stone-200/90 p-8 shadow-xl shadow-stone-900/5 flex flex-col items-center text-center space-y-3">
+                <span className="font-mono-meta text-[10px] uppercase tracking-[0.2em] text-amber-800 bg-amber-50 border border-amber-200/80 px-2.5 py-1 rounded-full font-semibold">
+                  RatuFresh Press
+                </span>
+                <h2 className="font-serif-editorial text-2xl font-semibold text-[#0F172A]">
+                  New Visual eBooks Coming Soon
                 </h2>
-                <p className="text-xs text-stone-500">
-                  {featuredBook?.pageCount || 96} Pages &bull; Instant Printable PDF
+                <p className="text-xs text-stone-500 leading-relaxed">
+                  Curated printable PDF editions are being prepared. Check back shortly for free instant downloads.
                 </p>
               </div>
-
-              <button
-                onClick={() => openDownloadGate(featuredBook)}
-                className="mt-5 w-full inline-flex items-center justify-center gap-2 py-3 px-5 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-semibold transition cursor-pointer active:scale-95"
-              >
-                <Download className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Download Free PDF</span>
-              </button>
-            </div>
+            )}
           </div>
 
         </div>

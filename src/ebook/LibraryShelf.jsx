@@ -18,6 +18,7 @@ export default function LibraryShelf() {
   const {
     ebooks,
     filteredEbooks,
+    loading,
     selectedCategory,
     selectCategory,
     searchTerm,
@@ -101,22 +102,40 @@ export default function LibraryShelf() {
         })}
       </div>
 
-      {/* Empty State */}
-      {filteredEbooks.length === 0 ? (
+      {/* Loading / Empty / Books Grid */}
+      {loading ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="bg-white rounded-3xl border border-stone-200/90 h-80 animate-pulse p-6 flex flex-col justify-between">
+              <div className="h-44 bg-stone-100 rounded-2xl" />
+              <div className="space-y-2">
+                <div className="h-4 bg-stone-100 rounded w-2/3" />
+                <div className="h-3 bg-stone-100 rounded w-full" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : filteredEbooks.length === 0 ? (
         <div className="text-center py-16 px-4 bg-white rounded-3xl border border-stone-200 space-y-3">
           <BookOpen className="w-9 h-9 text-stone-300 mx-auto" />
           <h3 className="font-serif-editorial text-xl font-semibold text-[#0F172A]">
-            No matching PDFs found
+            {ebooks.length === 0 ? 'No eBooks published yet' : 'No matching PDFs found'}
           </h3>
-          <button
-            onClick={() => {
-              selectCategory('All Editions');
-              setSearchTerm('');
-            }}
-            className="px-5 py-2 rounded-full bg-[#0F172A] text-white text-xs font-semibold cursor-pointer"
-          >
-            Show All Editions
-          </button>
+          {ebooks.length === 0 ? (
+            <p className="text-xs text-stone-500 max-w-md mx-auto">
+              Add your own original PDFs from the Admin Panel and they will appear here automatically.
+            </p>
+          ) : (
+            <button
+              onClick={() => {
+                selectCategory('All Editions');
+                setSearchTerm('');
+              }}
+              className="px-5 py-2 rounded-full bg-[#0F172A] text-white text-xs font-semibold cursor-pointer"
+            >
+              Show All Editions
+            </button>
+          )}
         </div>
       ) : (
         /* Clean Editorial White Cards Grid */
