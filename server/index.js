@@ -2733,11 +2733,13 @@ app.post('/api/ebooks', requireAdmin, async (req, res) => {
       readingTime: b.readingTime || `${Math.max(15, Math.round((Number(b.pageCount) || 84) * 0.35))} min read`,
       fileSize: b.fileSize || '2.4 MB',
       language: b.language || 'English',
-      edition: b.edition || '2026 Free Edition',
-      isFree: true,
-      compareAtValue: b.compareAtValue || '',
+      edition: b.edition || '2026 Digital Edition',
+      price: typeof b.price === 'string' ? b.price.trim().slice(0, 24) : (b.price !== undefined && b.price !== null ? String(b.price).trim().slice(0, 24) : ''),
+      buyUrl: typeof b.buyUrl === 'string' && isSafePublicHttpUrl(b.buyUrl.trim()) ? b.buyUrl.trim() : '',
+      isFree: Boolean(b.isFree) && !(typeof b.buyUrl === 'string' && b.buyUrl.trim()),
+      compareAtValue: typeof b.compareAtValue === 'string' ? b.compareAtValue.trim().slice(0, 24) : '',
       rating: Number(b.rating) || 4.9,
-      reviewCount: Number(b.reviewCount) || 12,
+      reviewCount: Number(b.reviewCount) || 0,
       downloadCount: Number(b.downloadCount) || 0,
       featured: Boolean(b.featured),
       hideOverlayText: Boolean(b.hideOverlayText),
@@ -2761,11 +2763,22 @@ const handleEbookUpdate = async (req, res) => {
       'title', 'subtitle', 'author', 'category', 'coverImage', 'accentColor',
       'pdfUrl', 'description', 'keyTakeaways', 'tableOfContents', 'chapters',
       'pageCount', 'readingTime', 'fileSize', 'language', 'edition',
-      'compareAtValue', 'featured', 'hideOverlayText', 'published'
+      'price', 'buyUrl', 'isFree', 'compareAtValue', 'featured', 'hideOverlayText', 'published'
     ];
     const updatePayload = {};
     for (const key of ALLOWED_EBOOK_FIELDS) {
       if (raw[key] !== undefined) updatePayload[key] = raw[key];
+    }
+    if (updatePayload.buyUrl !== undefined) {
+      const cleanBuy = String(updatePayload.buyUrl || '').trim();
+      if (cleanBuy && !isSafePublicHttpUrl(cleanBuy)) {
+        return res.status(400).json({ success: false, message: 'Buy URL must be a valid public https:// or http:// link.' });
+      }
+      updatePayload.buyUrl = cleanBuy;
+      if (cleanBuy) updatePayload.isFree = false;
+    }
+    if (updatePayload.price !== undefined) {
+      updatePayload.price = String(updatePayload.price || '').trim().slice(0, 24);
     }
     if (typeof updatePayload.keyTakeaways === 'string') {
       updatePayload.keyTakeaways = updatePayload.keyTakeaways.split('\n').map(s => s.trim()).filter(Boolean);

@@ -17,7 +17,7 @@ export default function Navbar() {
   };
 
   return (
-    <header className="sticky top-0 z-40 w-full bg-[#FAF8F5]/90 backdrop-blur-lg border-b border-stone-200/80">
+    <header className="sticky top-0 z-40 w-full bg-[#FAF8F5] border-b border-stone-200/90">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
         
         {/* Minimalist Editorial Brand */}
@@ -29,15 +29,15 @@ export default function Navbar() {
           }}
           className="flex items-center gap-2.5 group flex-shrink-0"
         >
-          <div className="w-8 h-8 rounded-lg bg-[#0F172A] text-amber-300 flex items-center justify-center shadow-2xs group-hover:scale-105 transition-transform">
+          <div className="w-8 h-8 rounded-lg bg-[#0F172A] text-amber-300 flex items-center justify-center">
             <BookOpen className="w-4 h-4" strokeWidth={2.2} />
           </div>
           <div className="leading-none">
             <span className="font-serif-editorial font-bold text-xl tracking-tight text-[#0F172A]">
               RatuFresh
             </span>
-            <span className="ml-1.5 font-mono-meta text-[9px] uppercase tracking-[0.18em] text-emerald-800 bg-emerald-100/80 px-1.5 py-0.5 rounded font-semibold">
-              Free Library
+            <span className="ml-1.5 font-mono-meta text-[9px] uppercase tracking-[0.18em] text-stone-600 bg-stone-200/70 px-1.5 py-0.5 rounded font-semibold">
+              Press
             </span>
           </div>
         </a>
@@ -75,7 +75,7 @@ export default function Navbar() {
                 setSearchTerm(e.target.value);
                 if (currentRoute !== '/') navigateTo('/');
               }}
-              placeholder="Search free PDFs..."
+              placeholder="Search eBooks..."
               className="pl-8 pr-7 py-1.5 w-44 focus:w-56 transition-all text-xs bg-white border border-stone-200 rounded-full text-slate-900 placeholder:text-stone-400 focus:outline-none focus:border-[#0F172A]"
             />
             {searchTerm && (
@@ -90,9 +90,9 @@ export default function Navbar() {
 
           <button
             onClick={handleLibraryClick}
-            className="px-4 py-2 rounded-full bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-semibold tracking-wide transition cursor-pointer shadow-2xs"
+            className="px-4 py-2 rounded-full bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-semibold tracking-wide transition cursor-pointer"
           >
-            Browse PDFs
+            Browse eBooks
           </button>
         </div>
       </div>

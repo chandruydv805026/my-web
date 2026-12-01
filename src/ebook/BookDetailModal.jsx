@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle2, Download, FileText, X } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2, FileText, ShoppingBag, X } from 'lucide-react';
 import { useEbooks } from '../context/EbookContext';
 import Book3DCover from './Book3DCover';
 
@@ -8,13 +8,15 @@ export default function BookDetailModal() {
 
   if (!selectedBook) return null;
 
+  const buyLabel = selectedBook.price ? `Buy Now — ${selectedBook.price}` : 'Buy Now';
+
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs overflow-y-auto flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 bg-slate-950/60 overflow-y-auto flex items-center justify-center p-3 sm:p-6"
       onClick={closeBookDetails}
     >
       <div
-        className="relative bg-white rounded-3xl shadow-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto no-scrollbar border border-stone-200"
+        className="relative bg-white rounded-2xl shadow-xl max-w-3xl w-full max-h-[92vh] overflow-y-auto no-scrollbar border border-stone-200"
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -28,9 +30,9 @@ export default function BookDetailModal() {
         <div className="grid grid-cols-1 md:grid-cols-12">
           
           {/* Left Stage */}
-          <div className="md:col-span-5 bg-[#FAF8F5] p-8 flex flex-col items-center justify-center border-b md:border-b-0 md:border-r border-stone-200">
+          <div className="md:col-span-5 bg-[#FAF8F5] p-6 sm:p-8 flex flex-col items-center justify-center border-b md:border-b-0 md:border-r border-stone-200">
             <Book3DCover book={selectedBook} size="modal" />
-            <div className="mt-6 w-full grid grid-cols-2 gap-2.5 text-center bg-white p-3.5 rounded-2xl border border-stone-200 text-xs">
+            <div className="mt-5 w-full grid grid-cols-2 gap-2.5 text-center bg-white p-3.5 rounded-xl border border-stone-200 text-xs">
               <div>
                 <span className="font-mono-meta text-[10px] text-stone-400 uppercase block">Format</span>
                 <strong className="text-slate-900">Printable PDF</strong>
@@ -44,12 +46,24 @@ export default function BookDetailModal() {
 
           {/* Right Info */}
           <div className="md:col-span-7 p-6 sm:p-8 space-y-5">
-            <span className="inline-block font-mono-meta text-[10px] uppercase tracking-[0.16em] px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
-              {selectedBook.category}
-            </span>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="inline-block font-mono-meta text-[10px] uppercase tracking-[0.14em] px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
+                {selectedBook.category}
+              </span>
+              {selectedBook.price && (
+                <div className="text-base font-bold text-[#0F172A]">
+                  {selectedBook.compareAtValue && (
+                    <span className="text-xs text-stone-400 line-through mr-2 font-normal">
+                      {selectedBook.compareAtValue}
+                    </span>
+                  )}
+                  <span>{selectedBook.price}</span>
+                </div>
+              )}
+            </div>
 
             <div>
-              <h2 className="font-serif-editorial text-3xl font-semibold text-[#0F172A] leading-tight">
+              <h2 className="font-serif-editorial text-2xl sm:text-3xl font-semibold text-[#0F172A] leading-tight">
                 {selectedBook.title}
               </h2>
               {selectedBook.subtitle && (
@@ -62,13 +76,26 @@ export default function BookDetailModal() {
               </p>
             </div>
 
-            <button
-              onClick={() => openDownloadGate(selectedBook)}
-              className="w-full inline-flex items-center justify-center gap-2 py-3.5 px-5 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-sm font-semibold transition shadow-md cursor-pointer active:scale-95"
-            >
-              <Download className="w-4 h-4 text-emerald-400" />
-              <span>Download Free PDF</span>
-            </button>
+            {selectedBook.buyUrl ? (
+              <a
+                href={selectedBook.buyUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full inline-flex items-center justify-center gap-2 py-3.5 px-5 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-sm font-semibold transition active:scale-95"
+              >
+                <ShoppingBag className="w-4 h-4 text-amber-300" />
+                <span>{buyLabel}</span>
+                <ArrowUpRight className="w-4 h-4 opacity-80" />
+              </a>
+            ) : selectedBook.isFree ? (
+              <button
+                onClick={() => openDownloadGate(selectedBook)}
+                className="w-full inline-flex items-center justify-center gap-2 py-3.5 px-5 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-sm font-semibold transition cursor-pointer active:scale-95"
+              >
+                <ShoppingBag className="w-4 h-4 text-amber-300" />
+                <span>Get Edition</span>
+              </button>
+            ) : null}
 
             <div className="space-y-2 pt-2 border-t border-stone-100">
               <h4 className="font-mono-meta text-[11px] uppercase tracking-wider text-stone-400 font-semibold">
@@ -80,7 +107,7 @@ export default function BookDetailModal() {
             </div>
 
             {Array.isArray(selectedBook.keyTakeaways) && selectedBook.keyTakeaways.length > 0 && (
-              <div className="bg-[#FAF8F5] rounded-2xl p-4 border border-stone-200/80 space-y-2.5">
+              <div className="bg-[#FAF8F5] rounded-xl p-4 border border-stone-200/80 space-y-2">
                 <h4 className="font-mono-meta text-[10px] uppercase tracking-wider text-amber-800 font-semibold">
                   What You Will Learn
                 </h4>

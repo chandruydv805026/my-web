@@ -20,12 +20,12 @@ export default function Footer() {
                 RatuFresh Press
               </span>
               <span className="text-[11px] text-stone-500">
-                Free Visual eBooks &amp; Printable PDFs &bull; ratufresh.me
+                Visual eBooks &amp; Printable PDFs &bull; ratufresh.me
               </span>
             </div>
           </div>
 
-          {/* Required Trust & AdSense-Ready Pages */}
+          {/* Required Trust & Compliance Pages */}
           <nav className="flex flex-wrap items-center justify-center gap-6 text-xs font-medium text-stone-600">
             <button onClick={() => navigateTo('/about')} className="hover:text-[#0F172A] transition cursor-pointer">
               About
@@ -47,7 +47,7 @@ export default function Footer() {
 
         <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-stone-400 font-mono-meta">
           <span>&copy; {new Date().getFullYear()} RatuFresh Press. All Rights Reserved.</span>
-          <span>Safe Email OTP Verification &bull; Instant Printable PDFs</span>
+          <span>Verified Checkout &bull; Instant Printable PDFs</span>
         </div>
       </div>
     </footer>

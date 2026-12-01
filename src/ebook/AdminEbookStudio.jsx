@@ -28,7 +28,10 @@ const EMPTY_FORM = {
   title: '',
   subtitle: '',
   author: '',
-  category: 'Business & Strategy',
+  category: 'Self-Mastery',
+  price: '$9',
+  compareAtValue: '',
+  buyUrl: '',
   coverImage: '',
   pdfUrl: '',
   description: '',
@@ -206,7 +209,10 @@ export default function AdminEbookStudio() {
       title: book.title || '',
       subtitle: book.subtitle || '',
       author: book.author || '',
-      category: book.category || 'Business & Strategy',
+      category: book.category || 'Self-Mastery',
+      price: book.price || '',
+      compareAtValue: book.compareAtValue || '',
+      buyUrl: book.buyUrl || '',
       coverImage: book.coverImage || '',
       pdfUrl: book.pdfUrl || '',
       description: book.description || '',
@@ -371,12 +377,15 @@ export default function AdminEbookStudio() {
         form.coverImage ||
         'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=900&auto=format&fit=crop&q=85',
       pdfUrl: form.pdfUrl.trim(),
+      price: form.price.trim(),
+      compareAtValue: form.compareAtValue.trim(),
+      buyUrl: form.buyUrl.trim(),
       description: form.description.trim() || form.subtitle.trim(),
       pageCount: Number(form.pageCount) || 50,
       fileSize: form.fileSize || '2.0 MB',
       featured: Boolean(form.featured),
       hideOverlayText: Boolean(form.hideOverlayText),
-      isFree: true,
+      isFree: false,
       published: true
     };
 
@@ -574,6 +583,16 @@ export default function AdminEbookStudio() {
                           <span className="text-[11px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded">
                             {book.category}
                           </span>
+                          {book.price && (
+                            <span className="text-[11px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                              {book.price}
+                            </span>
+                          )}
+                          {book.buyUrl && (
+                            <span className="text-[11px] font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
+                              Direct Checkout
+                            </span>
+                          )}
                           {book.featured && (
                             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
                               <Star className="w-3 h-3 fill-amber-500 text-amber-500" /> Featured
@@ -897,8 +916,8 @@ DELETE https://ratufresh.me/api/ebooks/<BOOK_ID>`}
                   className="mt-1"
                 />
                 <div className="text-xs space-y-0.5">
-                  <strong className="text-slate-900 block">Allow Multiple eBooks per Email (Recommended)</strong>
-                  <span className="text-slate-500 block">One verified email can download different free eBooks (within daily OTP limit).</span>
+                  <strong className="text-slate-900 block">Allow Multiple Editions per Email (Recommended)</strong>
+                  <span className="text-slate-500 block">One verified email can unlock different editions (within daily OTP limit).</span>
                 </div>
               </label>
 
@@ -912,8 +931,8 @@ DELETE https://ratufresh.me/api/ebooks/<BOOK_ID>`}
                   className="mt-1"
                 />
                 <div className="text-xs space-y-0.5">
-                  <strong className="text-slate-900 block">Strict Mode: 1 eBook per Email Only</strong>
-                  <span className="text-slate-500 block">Each email can download only 1 free eBook total.</span>
+                  <strong className="text-slate-900 block">Strict Mode: 1 Edition per Email Only</strong>
+                  <span className="text-slate-500 block">Each email can unlock only 1 direct PDF edition total.</span>
                 </div>
               </label>
             </div>
@@ -976,7 +995,7 @@ DELETE https://ratufresh.me/api/ebooks/<BOOK_ID>`}
           >
             <div className="sticky top-0 z-10 bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
               <h2 className="text-lg font-bold text-slate-900">
-                {editingId ? 'Edit eBook' : 'Add New Free eBook'}
+                {editingId ? 'Edit eBook' : 'Add New eBook'}
               </h2>
               <button
                 type="button"
@@ -1044,6 +1063,40 @@ DELETE https://ratufresh.me/api/ebooks/<BOOK_ID>`}
                     value={form.pageCount}
                     onChange={(e) => setForm({ ...form, pageCount: Number(e.target.value) })}
                     className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
+                  />
+                </div>
+              </div>
+
+              {/* Price & Direct Buy Link Section */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-emerald-50/50 border border-emerald-200/80 p-3.5 rounded-xl">
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">Selling Price *</label>
+                  <input
+                    type="text"
+                    value={form.price}
+                    onChange={(e) => setForm({ ...form, price: e.target.value })}
+                    placeholder="e.g. $9 or ₹199"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">Old Price (Optional)</label>
+                  <input
+                    type="text"
+                    value={form.compareAtValue}
+                    onChange={(e) => setForm({ ...form, compareAtValue: e.target.value })}
+                    placeholder="e.g. $24"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">Buy Now Link (Gumroad / Checkout)</label>
+                  <input
+                    type="url"
+                    value={form.buyUrl}
+                    onChange={(e) => setForm({ ...form, buyUrl: e.target.value })}
+                    placeholder="https://ebooks369.gumroad.com/l/..."
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-slate-900"
                   />
                 </div>
               </div>
